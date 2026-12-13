@@ -6,6 +6,8 @@
   --accent: #14b8a6;
   --line: #1d2a3f;
   --panel: #0d1626;
+  --amber: #f0b429;
+  --red: #ef5350;
 }
 
 * {
@@ -56,6 +58,148 @@ h1 {
   border-radius: 10px;
   background: var(--panel);
   font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.ok {
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.8);
+}
+
+.dot.warn {
+  background: var(--amber);
+}
+
+.dot.bad {
+  background: var(--red);
+}
+
+.dot.idle {
+  background: var(--muted);
+}
+
+.attention {
+  margin-top: 12px;
+}
+
+.attention h2 {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.attention-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attention-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.attention-list .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.badge {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.badge.stalled {
+  color: var(--amber);
+  border-color: rgba(240, 180, 41, 0.4);
+}
+
+.badge.recovering {
+  color: var(--accent);
+  border-color: rgba(20, 184, 166, 0.4);
+}
+
+.badge.given-up {
+  color: var(--red);
+  border-color: rgba(239, 83, 80, 0.4);
+}
+
+.stats {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+
+.stat {
+  padding: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.stat b {
+  display: block;
+  font-size: 15px;
+}
+
+.stat span {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.toggle {
+  margin-top: 12px;
+  width: 100%;
+  padding: 9px 0;
+  border: 1px solid rgba(20, 184, 166, 0.5);
+  border-radius: 10px;
+  background: rgba(20, 184, 166, 0.12);
+  color: var(--accent);
+  font: 600 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: rgba(20, 184, 166, 0.22);
+}
+
+.toggle.off {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
 }
 
 .hint {

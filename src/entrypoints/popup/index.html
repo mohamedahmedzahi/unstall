@@ -28,7 +28,36 @@
         <span id="version" class="version"></span>
       </header>
 
-      <p id="status" class="status">Checking watchdog…</p>
+      <p class="status" id="status">
+        <span class="dot" id="beat-dot" aria-hidden="true"></span>
+        <span id="status-text">Checking watchdog…</span>
+      </p>
+
+      <section id="attention" class="attention" hidden>
+        <h2>Needs attention</h2>
+        <ul id="attention-list" class="attention-list"></ul>
+      </section>
+
+      <section class="stats">
+        <div class="stat">
+          <b id="stat-watching">–</b>
+          <span>active</span>
+        </div>
+        <div class="stat">
+          <b id="stat-recovered">–</b>
+          <span>recovered</span>
+        </div>
+        <div class="stat">
+          <b id="stat-givenup">–</b>
+          <span>gave up</span>
+        </div>
+        <div class="stat">
+          <b id="stat-actions">–</b>
+          <span>fixes</span>
+        </div>
+      </section>
+
+      <button id="toggle" class="toggle">Pause watchdog</button>
 
       <p class="hint">
         Runs entirely on this device. No host permissions, no accounts, no
