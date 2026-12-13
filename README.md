@@ -8,7 +8,7 @@ of fixes — `resume()`, then a pause/resume "kick", and only as a last resort
 a clean restart — so the 2 GB file you left running overnight is finished in
 the morning instead of dead since 3 a.m.
 
-[![CI](https://github.com/mohamedahmedzahi/unstall/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedahmedzahi/unstall/actions/workflows/ci.yml)
+[![CI](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-14b8a6.svg)](LICENSE)
 
 ## The problem
@@ -19,27 +19,49 @@ downloading, come back eight hours later, and discover it died six hours ago
 managers solve this by taking over your downloads entirely. Unstall stays
 inside the browser and only intervenes when a download has visibly stopped.
 
-## Safety rails
+## How it works
 
-- **Never touches a download you paused yourself** — only stalled ones.
+Every minute the watchdog samples the download queue and compares
+`bytesReceived` against the last sample. No progress for 90 seconds (any
+cause: a dead connection, a wedged server, a network flake) means *stalled*,
+and the ladder climbs:
+
+1. **resume** — for downloads that ended up paused.
+2. **kick** — `pause()` + `resume()`, the fix for in-progress-but-dead
+   downloads (the common case). Honors the server's `Range` support, so the
+   download continues from the same byte, not from zero.
+3. **restart** — cancel + re-download from the original URL. Destructive
+   (partial bytes are lost), so it is **off by default** behind the
+   `experimentalRestart` setting.
+
+Interrupted downloads with network-ish reasons (timeouts, disconnects,
+server errors) are auto-resumed too; file errors (disk full, access denied)
+are left for the browser to surface.
+
+### Safety rails
+
+- **Never touches a download you paused yourself** — any pause we did not
+  trigger ourselves is treated as the user's.
 - **Bounded retries**: 8 attempts per no-progress window, resetting whenever
-  the download makes progress again.
-- **Per-domain circuit breaker**: a host that keeps failing stops being
-  auto-retried for the session; you get a manual action instead.
+  the download makes progress again. Backoff 30 s → 15 min cap (~1 h 45 m of
+  trying in the worst case).
+- **Offline hold**: while the network is down, no attempts and no counting.
+- **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
+  auto-retrying that host for 24 h.
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No
-  network requests of our own, no accounts, no telemetry.
+  network requests of our own, no accounts, no telemetry. Full URLs are
+  never persisted — only host names (see [docs/design.md](docs/design.md)).
 
-## Status — Phase 0 (scaffold)
+## Status — Phase 1 (watchdog MVP)
 
-The watchdog architecture is designed (see [docs/design.md](docs/design.md)
-and [WORKLOG.md](WORKLOG.md)); the code currently ships the scaffold and the
-heartbeat. Detection and the resume ladder land in Phase 1.
+The watchdog detects stalls and runs the ladder on Chromium and Firefox.
+Popup shows live status and lifetime stats. Store submissions are Phase 2+.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Repo, WXT + TypeScript scaffold, CI, docs | **done** |
-| 1 | Watchdog MVP: sampler, stall detector, resume ladder, test rig | next |
-| 2 | Hardening, options page, Firefox AMO submission | |
+| 1 | Watchdog MVP: sampler, stall detector, resume ladder, test rig | **done** |
+| 2 | Hardening, options page, Firefox AMO submission | next |
 | 3 | Firefox parity (restart-first ladder) | |
 | 4 | Observability: popup history, badge counts | |
 | 5 | 1.0 polish, Chrome Web Store (needs a one-time $5 dev fee) | |
@@ -60,6 +82,20 @@ No store needed yet:
    *Load Temporary Add-on*, pick the `manifest.json` in the `firefox-mv2`
    folder.
 
+## Try it in two minutes (test rig)
+
+Unstall ships a deliberately misbehaving download server:
+
+```bash
+npm run rig          # → http://127.0.0.1:8787
+```
+
+Open that page in the browser where the extension is loaded, pick a preset
+("50 MB that stalls 45 s after 3 MB"), and watch the popup detect the stall
+and revive the download. See [test-rig/README.md](test-rig/README.md) for
+all scenarios (including a dead server to watch the give-up path and the
+circuit breaker) and how to compress the timers for quick testing.
+
 ## Develop
 
 ```bash
@@ -67,6 +103,8 @@ npm install        # also generates .wxt/ types (wxt prepare)
 npm run dev        # Chromium with hot reload
 npm run dev:firefox
 npm run compile    # tsc --noEmit
+npm test           # vitest — pure decision core, no browser needed
+npm run rig        # flaky download server for manual testing
 npm run zip        # production zips in .output/
 ```
 
