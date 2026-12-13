@@ -1,0 +1,7 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "include": [".wxt/**/*", "src/**/*", "wxt.config.ts"],
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

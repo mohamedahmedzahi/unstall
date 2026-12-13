@@ -1,0 +1,25 @@
+{
+  "name": "unstall",
+  "version": "0.1.0",
+  "description": "Detects stalled downloads and restarts them automatically — a watchdog so big files finish overnight.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "wxt dev",
+    "dev:firefox": "wxt dev -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "compile": "tsc --noEmit",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "wxt": "^0.21.5"
+  }
+}

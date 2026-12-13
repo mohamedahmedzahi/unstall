@@ -1,0 +1,10 @@
+node_modules/
+.output/
+.wxt/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+stats/
+coverage/
