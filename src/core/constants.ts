@@ -8,19 +8,22 @@
 /** Alarm that drives the watchdog heartbeat. */
 export const TICK_ALARM_NAME = 'unstall.tick';
 
+/** One-shot alarm that wakes the watchdog before the next regular tick. */
+export const WAKE_ALARM_NAME = 'unstall.wake';
+
 /**
  * Heartbeat period in minutes. Chromium allows 0.5, but Firefox's floor is
  * 1 minute — we stay portable and accept ~1 min detection latency.
  */
 export const POLL_INTERVAL_MIN = 1;
 
-/** A download is "stalled" after this many seconds without byte progress. */
-export const STALL_AFTER_SEC = 90;
+/** Default for the `stallAfterSec` setting: seconds without byte progress. */
+export const DEFAULT_STALL_AFTER_SEC = 90;
 
 /**
  * Max ladder attempts per download within one no-progress window.
  * 8, not 5: flaky links that recover deserve the extra tries. Dead links are
- * still caught quickly by the reset rules below and the circuit breaker.
+ * still caught quickly by the reset rules and the circuit breaker.
  */
 export const MAX_ATTEMPTS = 8;
 
@@ -39,7 +42,24 @@ export const BACKOFF_SCHEDULE_SEC: readonly number[] = [
 export const SKIP_ATTEMPTS_WHILE_OFFLINE = true;
 
 /**
- * After this many consecutive exhausted downloads from the same host in one
- * session, stop auto-retrying that host and show a manual action instead.
+ * After this many exhausted downloads from the same host, stop auto-retrying
+ * that host and surface a manual action instead.
  */
 export const DOMAIN_CIRCUIT_BREAKER = 5;
+
+/** How long an opened circuit stays open: 24 h, then one probe is allowed. */
+export const DOMAIN_CIRCUIT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Ladder escalation: the experimental restart rung (3) is only considered
+ * from this attempt on — i.e. after three failed kicks. Behind a flag.
+ */
+export const RUNG3_AFTER_ATTEMPTS = 4;
+
+/** storage.local keys. */
+export const SETTINGS_KEY = 'unstall:settings';
+export const STATE_KEY = 'unstall:state';
+export const HEARTBEAT_KEY = 'unstall:heartbeat';
+
+/** Bump when the persisted state shape changes (see storage.ts loadState). */
+export const STATE_VERSION = 1;
