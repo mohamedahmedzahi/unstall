@@ -107,6 +107,26 @@ presets plus fast timers are how you watch it act.
 - [x] 66 unit tests (was 49) + rig smoke test, all wired into CI
 - [ ] AMO submission itself (maintainer step — docs/amo-submission.md)
 
+## Session 5 — 2026-12-14 — v0.3.1 (first AMO upload, manifest fix)
+
+v0.3.0 was pushed (57ffc21, tag v0.3.0) and its firefox zip uploaded to
+AMO. Validation rejected the package: since 2025-11-03 AMO requires every
+new add-on to declare `browser_specific_settings.gecko.data_collection`
+permissions (Firefox 140+ reads the key; older versions ignore it), and a
+warning also flagged the missing add-on ID. Nothing was created on AMO by
+the failed upload. v0.3.1 ships the manifest fix.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D30 | Manifest gains `browser_specific_settings.gecko` with a GUID `id`, `strict_min_version: "140.0"` and `data_collection_permissions` declaring `required: ["none"]` | GUID needs no domain ownership and pins the add-on identity across versions; "none" is the schema's explicit no-collection value and must match the AMO questionnaire answer "none"; Firefox reads the key from 140 on |
+| D31 | Fix repo URL typos (`mohamedahamedzahi` → `mohamedahmedzahi`) in README badge/links, CONTRIBUTING, docs | The CI badge on GitHub was silently broken |
+
+### v0.3.1 checklist
+
+- [x] `gecko.id` + `strict_min_version` + `data_collection_permissions` (`required: ["none"]`) in `wxt.config.ts` manifest
+- [x] Docs and WORKLOG updated; README badge URL repaired
+- [ ] AMO re-upload with v0.3.1 → validation → listing → submit (maintainer)
+
 ### Phase 3 — next
 
 - [ ] Firefox parity: restart-first ladder (D7), MV2 event-page timing audit

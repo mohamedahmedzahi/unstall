@@ -1,6 +1,6 @@
 {
   "name": "unstall",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Detects stalled downloads and restarts them automatically — a watchdog so big files finish overnight.",
   "license": "MIT",
   "private": true,

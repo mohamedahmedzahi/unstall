@@ -54,7 +54,7 @@ downloads, resume, retry, stall, watchdog, download manager, privacy
 
 **Links**
 
-Homepage / support: https://github.com/mohamedahamedzahi/unstall
+Homepage / support: https://github.com/mohamedahmedzahi/unstall
 
 **Screenshots**
 

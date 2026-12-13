@@ -5,7 +5,7 @@ Thanks for helping! Small, focused PRs win.
 ## Setup
 
 ```bash
-git clone https://github.com/mohamedahamedzahi/unstall
+git clone https://github.com/mohamedahmedzahi/unstall
 cd unstall
 npm install
 npm run dev

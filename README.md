@@ -8,7 +8,7 @@ of fixes — `resume()`, then a pause/resume "kick", and only as a last resort
 a clean restart — so the 2 GB file you left running overnight is finished in
 the morning instead of dead since 3 a.m.
 
-[![CI](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml)
+[![CI](https://github.com/mohamedahmedzahi/unstall/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedahmedzahi/unstall/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-14b8a6.svg)](LICENSE)
 
 ![Unstall popup](docs/screenshots/popup-en.png)
@@ -80,7 +80,8 @@ lockstep.
 
 The watchdog is feature-complete for Chromium and Firefox; v0.3.0 adds the
 options page, the toolbar badge, EN/FR localization and store submission
-materials.
+materials, and v0.3.1 hardens the manifest for AMO review (explicit add-on
+ID and the now-mandatory data-collection declaration).
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -98,7 +99,7 @@ No store needed yet:
 1. Get a build — either
    - clone and run `npm install && npm run zip`, or
    - download the `unstall-*` artifact from the latest
-     [CI run](https://github.com/mohamedahamedzahi/unstall/actions) and unzip
+     [CI run](https://github.com/mohamedahmedzahi/unstall/actions) and unzip
      it.
 2. **Chrome / Edge**: open `chrome://extensions`, enable *Developer mode*,
    click *Load unpacked*, select the `chrome-mv3` folder (`.output/chrome-mv3`
