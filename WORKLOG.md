@@ -74,12 +74,41 @@ code) — the earlier push failure was on our side. First CI run: green.
 - [x] Offline hold + progress reset + backoff + domain circuit breaker
 - [x] Popup: live status, needs-attention list, stats, pause toggle
 - [x] Test rig + smoke test; 49 unit tests; CI green path extended
-- [ ] v0.2.0 tag with zips attached (after this commit is pushed)
+- [x] v0.2.0 tagged and released (refs/tags/v0.2.0)
 
-### Phase 2 — next
+## Session 4 — 2026-12-13/14 — Phase 2 (hardening, options, i18n, badge, AMO prep)
 
-- [ ] Options page (stall threshold, attempts, notifications)
-- [ ] Recovery toast notifications (adds `notifications` permission — decide)
-- [ ] Firefox AMO submission (self-distribution review)
-- [ ] i18n: French locale
-- [ ] Hardening: SW restart races, storage quota guards, error telemetry (local only)
+v0.2.0 was field-tested against the rig: the recoverable scenario completed
+bit-perfect (sha256-verified against the rig's deterministic payload), the
+popup confirmed live ticks ("heartbeat 25 s ago"), and the fast-timer debug
+knobs were exercised from the service worker console. Noted: with default
+settings a 45 s stall self-heals under the 90 s threshold — by design,
+Unstall never touches a download that recovers on its own; the flaky/dead
+presets plus fast timers are how you watch it act.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D24 | Options page surfaces exactly four controls: enabled, stall threshold (15–900 s), max attempts (1–20), experimental restart | Those are the knobs with user meaning; backoff schedule and circuit-breaker thresholds stay code-level decisions (D12). More sliders would just relocate the design into the UI |
+| D25 | i18n = browser-native `_locales` + `browser.i18n`, EN default + FR, manifest localized via `__MSG_*__` + `default_locale` | Zero-dependency and store-recognized; a vitest test pins EN/FR key parity, placeholder-token parity, and that every key used in code/HTML exists in both locales. Building the harness screenshots caught a real token-case bug (`$AGE$` vs placeholder key `age`) — fixed to canonical lowercase before it shipped |
+| D26 | Toolbar badge instead of OS notifications for v0.3 | The badge is permission-free (`action`/`browserAction` feature-detect covers MV3 + Firefox MV2); one glance at the icon says "needs attention", red once anything gave up. `notifications` would widen the permission footprint for a gain that mostly matters while the browser is closed — deferred until users ask |
+| D27 | `maxAttempts` becomes a real setting (default 8, guarded 1–20), debug knob still overrides for the rig | "Is 5 attempts enough?" was the maintainer's first question; now it adjusts per network, while the CI-pinned default stays the recommendation |
+| D28 | AMO prep: firefox zip + sources zip + reviewer notes + EN/FR listing copy under docs/ | AMO is free; the only maintainer-side step is the account + upload (docs/amo-submission.md walks it end to end) |
+| D29 | `collectStalled()` is the single source for both the popup list and the badge | Two derived views of "what needs attention" must never disagree; one pure function feeds both (and is unit-tested) |
+
+### Phase 2 checklist
+
+- [x] Options page (enabled, stall threshold, max attempts, restart toggle)
+- [x] Toolbar badge (needs-attention count; red once anything gave up)
+- [x] i18n: English + French, localized manifest, parity pinned by tests
+- [x] Hardening: settings guardrails (corrupted values repaired, v0.2 stored
+      settings gain `maxAttempts`), badge updated on every tick exit + toggle
+- [x] AMO prep: listing copy EN/FR, 1280×800 screenshots, reviewer notes,
+      step-by-step submission guide
+- [x] 66 unit tests (was 49) + rig smoke test, all wired into CI
+- [ ] AMO submission itself (maintainer step — docs/amo-submission.md)
+
+### Phase 3 — next
+
+- [ ] Firefox parity: restart-first ladder (D7), MV2 event-page timing audit
+- [ ] AMO review feedback, if any
+- [ ] Edge Add-ons submission (free, uses the Chromium zip)

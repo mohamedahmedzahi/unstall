@@ -29,12 +29,14 @@ export interface DownloadItemView {
   reason: string;
 }
 
-/** User-visible settings. Defaults in config.ts; options page in Phase 2. */
+/** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
 export interface Settings {
-  /** Master switch (popup toggle). */
+  /** Master switch (popup toggle + options page). */
   enabled: boolean;
   /** A download is "stalled" after this many seconds without byte progress. */
   stallAfterSec: number;
+  /** Ladder attempts per no-progress window (counter resets on progress). */
+  maxAttempts: number;
   /**
    * Ladder rung 3 (cancel + re-download from scratch). Off by default:
    * it discards partial bytes, so it must never surprise anyone.

@@ -1,0 +1,119 @@
+{
+  "extName": {
+    "message": "Unstall"
+  },
+  "extDesc": {
+    "message": "Détecte les téléchargements bloqués et les relance automatiquement — en local, sans aucune permission d'hôte."
+  },
+  "popupTitle": {
+    "message": "Unstall"
+  },
+  "statusChecking": {
+    "message": "Vérification de la surveillance…"
+  },
+  "statusWatching": {
+    "message": "En surveillance — battement il y a $age$.",
+    "placeholders": {
+      "age": { "content": "$1" }
+    }
+  },
+  "statusWaitingFirst": {
+    "message": "En attente du premier battement…"
+  },
+  "statusTickFailed": {
+    "message": "Échec du dernier cycle ($why$).",
+    "placeholders": {
+      "why": { "content": "$1" }
+    }
+  },
+  "statusOffline": {
+    "message": "Hors ligne — en attente, aucun comptage."
+  },
+  "statusPaused": {
+    "message": "Surveillance en pause — les téléchargements bloqués sont laissés tranquilles."
+  },
+  "bgNotAnswering": {
+    "message": "L'arrière-plan ne répond pas — rouvrez cette fenêtre."
+  },
+  "needsAttention": {
+    "message": "Nécessite votre attention"
+  },
+  "badgeStalled": {
+    "message": "bloqué"
+  },
+  "badgeRecovering": {
+    "message": "relance"
+  },
+  "badgeGaveUp": {
+    "message": "abandonné"
+  },
+  "badgePausedByYou": {
+    "message": "en pause (vous)"
+  },
+  "statActive": {
+    "message": "actifs"
+  },
+  "statRecovered": {
+    "message": "récupérés"
+  },
+  "statGivenUp": {
+    "message": "abandonnés"
+  },
+  "statFixes": {
+    "message": "actions"
+  },
+  "pauseWatchdog": {
+    "message": "Suspendre la surveillance"
+  },
+  "resumeWatchdog": {
+    "message": "Reprendre la surveillance"
+  },
+  "privacyHint": {
+    "message": "Fonctionne entièrement sur cet appareil. Aucune permission d'hôte, aucun compte, aucune télémétrie."
+  },
+  "sourceLink": {
+    "message": "Source et feuille de route"
+  },
+  "settingsLink": {
+    "message": "Paramètres"
+  },
+  "optionsTitle": {
+    "message": "Paramètres d'Unstall"
+  },
+  "optBehavior": {
+    "message": "Comportement"
+  },
+  "optEnabledLabel": {
+    "message": "Surveillance activée"
+  },
+  "optEnabledHint": {
+    "message": "Un seul interrupteur pour tout — désactivée, aucune modification des téléchargements."
+  },
+  "optStallLabel": {
+    "message": "Seuil de blocage (secondes)"
+  },
+  "optStallHint": {
+    "message": "Durée maximale sans progression avant l'intervention d'Unstall. 90 est une valeur sûre ; réduisez-la sur les réseaux instables."
+  },
+  "optAttemptsLabel": {
+    "message": "Tentatives max par téléchargement"
+  },
+  "optAttemptsHint": {
+    "message": "Par fenêtre sans progression ; le compteur se remet à zéro dès que des octets circulent. L'intervalle passe de 30 s à 15 min entre les tentatives."
+  },
+  "optAdvanced": {
+    "message": "Avancé"
+  },
+  "optRestartLabel": {
+    "message": "Re-téléchargement complet (expérimental)"
+  },
+  "optRestartHint": {
+    "message": "Autorise Unstall à annuler un téléchargement bloqué et à le re-télécharger intégralement après l'échec des solutions douces. Les octets déjà reçus sont perdus."
+  },
+  "optSaved": {
+    "message": "Enregistré"
+  },
+  "optReset": {
+    "message": "Rétablir les valeurs par défaut"
+  }
+}

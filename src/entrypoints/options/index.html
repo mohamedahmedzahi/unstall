@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Unstall settings</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="head">
+        <span class="logo" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" />
+            <path d="M12 7.5v7" />
+            <path d="m8.7 11.3 3.3 3.3 3.3-3.3" />
+          </svg>
+        </span>
+        <h1 data-i18n="optionsTitle">Unstall settings</h1>
+      </header>
+
+      <section class="group">
+        <h2 data-i18n="optBehavior">Behavior</h2>
+
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optEnabledLabel">Watchdog enabled</b>
+            <small data-i18n="optEnabledHint">
+              One switch for everything — while off, no download is touched.
+            </small>
+          </span>
+          <input id="opt-enabled" type="checkbox" class="switch" checked />
+        </label>
+
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optStallLabel">Stall threshold (seconds)</b>
+            <small data-i18n="optStallHint">
+              How long a download may sit without progress before Unstall
+              steps in. 90 is a safe default; lower it on flaky networks.
+            </small>
+          </span>
+          <input id="opt-stall" type="number" min="15" max="900" step="5" value="90" />
+        </label>
+
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optAttemptsLabel">Max attempts per download</b>
+            <small data-i18n="optAttemptsHint">
+              Per no-progress window; the counter resets whenever bytes move
+              again. Backoff grows from 30 s to 15 min between attempts.
+            </small>
+          </span>
+          <input id="opt-attempts" type="number" min="1" max="20" step="1" value="8" />
+        </label>
+      </section>
+
+      <section class="group">
+        <h2 data-i18n="optAdvanced">Advanced</h2>
+
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optRestartLabel">Restart rung (experimental)</b>
+            <small data-i18n="optRestartHint">
+              Allow Unstall to cancel a stalled download and re-download it
+              from scratch after gentler fixes fail. Partial bytes are lost.
+            </small>
+          </span>
+          <input id="opt-restart" type="checkbox" class="switch danger" />
+        </label>
+      </section>
+
+      <footer class="actions">
+        <button id="reset" class="ghost" data-i18n="optReset">Reset defaults</button>
+        <span id="saved" class="saved" data-i18n="optSaved">Saved</span>
+      </footer>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

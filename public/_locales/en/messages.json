@@ -1,0 +1,119 @@
+{
+  "extName": {
+    "message": "Unstall"
+  },
+  "extDesc": {
+    "message": "Detects stalled downloads and puts them back in motion automatically — locally, with no host permissions."
+  },
+  "popupTitle": {
+    "message": "Unstall"
+  },
+  "statusChecking": {
+    "message": "Checking watchdog…"
+  },
+  "statusWatching": {
+    "message": "Watching — heartbeat $age$ ago.",
+    "placeholders": {
+      "age": { "content": "$1" }
+    }
+  },
+  "statusWaitingFirst": {
+    "message": "Waiting for the first heartbeat…"
+  },
+  "statusTickFailed": {
+    "message": "Last tick failed ($why$).",
+    "placeholders": {
+      "why": { "content": "$1" }
+    }
+  },
+  "statusOffline": {
+    "message": "Offline — holding, not counting attempts."
+  },
+  "statusPaused": {
+    "message": "Watchdog paused — stalled downloads are left alone."
+  },
+  "bgNotAnswering": {
+    "message": "Background not answering — reopen this popup."
+  },
+  "needsAttention": {
+    "message": "Needs attention"
+  },
+  "badgeStalled": {
+    "message": "stalled"
+  },
+  "badgeRecovering": {
+    "message": "recovering"
+  },
+  "badgeGaveUp": {
+    "message": "gave up"
+  },
+  "badgePausedByYou": {
+    "message": "paused by you"
+  },
+  "statActive": {
+    "message": "active"
+  },
+  "statRecovered": {
+    "message": "recovered"
+  },
+  "statGivenUp": {
+    "message": "gave up"
+  },
+  "statFixes": {
+    "message": "fixes"
+  },
+  "pauseWatchdog": {
+    "message": "Pause watchdog"
+  },
+  "resumeWatchdog": {
+    "message": "Resume watchdog"
+  },
+  "privacyHint": {
+    "message": "Runs entirely on this device. No host permissions, no accounts, no telemetry."
+  },
+  "sourceLink": {
+    "message": "Source & roadmap"
+  },
+  "settingsLink": {
+    "message": "Settings"
+  },
+  "optionsTitle": {
+    "message": "Unstall settings"
+  },
+  "optBehavior": {
+    "message": "Behavior"
+  },
+  "optEnabledLabel": {
+    "message": "Watchdog enabled"
+  },
+  "optEnabledHint": {
+    "message": "One switch for everything — while off, no download is touched."
+  },
+  "optStallLabel": {
+    "message": "Stall threshold (seconds)"
+  },
+  "optStallHint": {
+    "message": "How long a download may sit without progress before Unstall steps in. 90 is a safe default; lower it on flaky networks."
+  },
+  "optAttemptsLabel": {
+    "message": "Max attempts per download"
+  },
+  "optAttemptsHint": {
+    "message": "Per no-progress window; the counter resets whenever bytes move again. Backoff grows from 30 s to 15 min between attempts."
+  },
+  "optAdvanced": {
+    "message": "Advanced"
+  },
+  "optRestartLabel": {
+    "message": "Restart rung (experimental)"
+  },
+  "optRestartHint": {
+    "message": "Allow Unstall to cancel a stalled download and re-download it from scratch after gentler fixes fail. Partial bytes are lost."
+  },
+  "optSaved": {
+    "message": "Saved"
+  },
+  "optReset": {
+    "message": "Reset defaults"
+  }
+}

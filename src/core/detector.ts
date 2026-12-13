@@ -90,7 +90,7 @@ function attemptGate(
   action: LadderAction,
   trigger: LadderTrigger,
 ): Verdict {
-  const max = settings.debugMaxAttempts ?? MAX_ATTEMPTS;
+  const max = settings.debugMaxAttempts ?? settings.maxAttempts ?? MAX_ATTEMPTS;
   if (tracked.attempts >= max) return { kind: 'give-up' };
   if (now < tracked.nextAttemptAt) {
     return { kind: 'waiting-backoff', msLeft: tracked.nextAttemptAt - now };

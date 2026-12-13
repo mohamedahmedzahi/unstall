@@ -14,6 +14,7 @@ const NOW = 1_000_000_000;
 const settings = (over: Partial<Settings> = {}): Settings => ({
   enabled: true,
   stallAfterSec: 90,
+  maxAttempts: 8,
   experimentalRestart: false,
   ...over,
 });
@@ -126,6 +127,16 @@ describe('decide', () => {
       now: NOW,
     });
     expect(verdict).toEqual({ kind: 'give-up' });
+  });
+
+  it('honors the user-configured maxAttempts (D27)', () => {
+    expect(
+      decide({ tracked: tracked({ attempts: 3 }), item: item(), settings: settings({ maxAttempts: 3 }), domains: {}, now: NOW }),
+    ).toEqual({ kind: 'give-up' });
+    // the debug knob still overrides it (test-rig priority)
+    expect(
+      decide({ tracked: tracked({ attempts: 3 }), item: item(), settings: settings({ maxAttempts: 3, debugMaxAttempts: 5 }), domains: {}, now: NOW }),
+    ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
   });
 
   it('escalates to restart only when the flag is on and kicks failed', () => {

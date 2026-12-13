@@ -15,21 +15,18 @@
 
 import { getSettings, saveSettings } from '../core/config';
 import { backoffMs } from '../core/backoff';
+import { applyBadge, computeBadge } from '../core/badge';
 import { registerGiveUp, registerRecovery } from '../core/circuit';
 import { decide } from '../core/detector';
 import { browserDownloads } from '../core/downloads-api';
 import { armTickAlarm, armWakeAlarm } from '../core/heartbeat';
 import { performAction } from '../core/ladder';
 import { logger } from '../core/log';
-import { baseName, classifyInterrupt, filterRelevant, toView } from '../core/sampler';
+import { classifyInterrupt, filterRelevant, toView } from '../core/sampler';
 import { markAttempt, markProgress, pruneMissing, seedTrack } from '../core/state';
+import { collectStalled } from '../core/status';
 import { loadState, readHeartbeat, saveState, writeHeartbeat } from '../core/storage';
-import type {
-  DownloadItemView,
-  StalledItem,
-  StatusReport,
-  WatchdogState,
-} from '../core/types';
+import type { StatusReport, WatchdogState } from '../core/types';
 import {
   MAX_ATTEMPTS,
   POLL_INTERVAL_MIN,
@@ -123,6 +120,7 @@ export default defineBackground(() => {
           const settings = await getSettings();
           settings.enabled = !settings.enabled;
           await saveSettings(settings);
+          void refreshBadge();
           sendResponse(await statusReport());
         } catch (err) {
           sendResponse({ error: String(err) });
@@ -159,11 +157,13 @@ export default defineBackground(() => {
       pruneMissing(state, new Set(live.keys()));
 
       if (!settings.enabled) {
+        await applyBadge(null);
         await finish(state, now, true, 'paused');
         return;
       }
       if (navigator.onLine === false) {
         // Offline hold (D12): no attempts, no counting, no clock burning.
+        await applyBadge(computeBadge(collectStalled(active, state, settings, now), true));
         await finish(state, now, true, 'offline');
         return;
       }
@@ -215,7 +215,7 @@ export default defineBackground(() => {
             if (verdict.action === 'restart' && result.newId !== undefined) {
               delete state.downloads[String(item.id)]; // replaced by a fresh id
             }
-            const max = settings.debugMaxAttempts ?? MAX_ATTEMPTS;
+            const max = settings.debugMaxAttempts ?? settings.maxAttempts ?? MAX_ATTEMPTS;
             log.info(
               `#${item.id}: ${verdict.trigger} → ${verdict.action} ` +
                 `(attempt ${tracked.attempts}/${max})` +
@@ -237,6 +237,9 @@ export default defineBackground(() => {
         }
       }
 
+      // Toolbar badge (D26): one glance at the icon says whether anything
+      // needs attention; red once at least one download was given up.
+      await applyBadge(computeBadge(collectStalled(active, state, settings, now), true));
       await finish(state, now, true);
 
       // If something is due before the next regular tick, wake up early.
@@ -353,6 +356,24 @@ export default defineBackground(() => {
     }
   }
 
+  // --- toolbar badge ---------------------------------------------------------
+
+  /** Recompute the badge outside a tick (e.g. right after the popup toggle). */
+  async function refreshBadge(): Promise<void> {
+    try {
+      const settings = await getSettings();
+      if (!settings.enabled) {
+        await applyBadge(null);
+        return;
+      }
+      const state = await loadState();
+      const live = await api.search({ state: 'in_progress' });
+      await applyBadge(computeBadge(collectStalled(live, state, settings, Date.now()), true));
+    } catch (err) {
+      log.debug('badge refresh failed', err);
+    }
+  }
+
   // --- status for the popup --------------------------------------------------
 
   async function statusReport(): Promise<StatusReport> {
@@ -361,27 +382,8 @@ export default defineBackground(() => {
     const live = await api.search({ state: 'in_progress' });
     const now = Date.now();
 
-    const stalled: StalledItem[] = [];
-    for (const item of live) {
-      const tracked = state.downloads[String(item.id)];
-      if (!tracked) continue;
-      const ageMs = now - tracked.lastProgressAt;
-      if (ageMs <= settings.stallAfterSec * 1000) continue;
-      const status: StalledItem['status'] = tracked.givenUp
-        ? 'given-up'
-        : tracked.pausedByUser
-          ? 'paused-by-you'
-          : tracked.attempts > 0
-            ? 'recovering'
-            : 'stalled';
-      stalled.push({
-        id: item.id,
-        name: item.filename || baseName(item.url) || tracked.host,
-        host: tracked.host,
-        status,
-      });
-    }
-    stalled.reverse(); // most recently added downloads first
+    const stalled = collectStalled(live, state, settings, now);
+    // Only the last few, so the popup stays calm.
     const shown = stalled.slice(0, 5);
 
     return {

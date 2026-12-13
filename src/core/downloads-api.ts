@@ -22,5 +22,6 @@ export const browserDownloads: DownloadsApi = {
   pause: (id) => browser.downloads.pause(id) as Promise<void>,
   resume: (id) => browser.downloads.resume(id) as Promise<void>,
   cancel: (id) => browser.downloads.cancel(id) as Promise<void>,
-  download: (options) => browser.downloads.download(options as never) as Promise<number>,
+  download: (options) =>
+    browser.downloads.download(options as never) as Promise<number>,
 };

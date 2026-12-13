@@ -11,6 +11,8 @@ the morning instead of dead since 3 a.m.
 [![CI](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedahamedzahi/unstall/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-14b8a6.svg)](LICENSE)
 
+![Unstall popup](docs/screenshots/popup-en.png)
+
 ## The problem
 
 Browsers pause or interrupt big downloads silently. You leave a 2 GB file
@@ -38,13 +40,17 @@ Interrupted downloads with network-ish reasons (timeouts, disconnects,
 server errors) are auto-resumed too; file errors (disk full, access denied)
 are left for the browser to surface.
 
+The toolbar icon carries a **badge** counting downloads that need attention
+— amber while we are working on them, red once anything was given up — so a
+glance at the icon is enough while the popup is closed.
+
 ### Safety rails
 
 - **Never touches a download you paused yourself** — any pause we did not
   trigger ourselves is treated as the user's.
-- **Bounded retries**: 8 attempts per no-progress window, resetting whenever
-  the download makes progress again. Backoff 30 s → 15 min cap (~1 h 45 m of
-  trying in the worst case).
+- **Bounded retries**: 8 attempts per no-progress window (configurable,
+  1–20), resetting whenever the download makes progress again. Backoff
+  30 s → 15 min cap (~1 h 45 m of trying in the worst case).
 - **Offline hold**: while the network is down, no attempts and no counting.
 - **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
   auto-retrying that host for 24 h.
@@ -52,18 +58,37 @@ are left for the browser to surface.
   network requests of our own, no accounts, no telemetry. Full URLs are
   never persisted — only host names (see [docs/design.md](docs/design.md)).
 
-## Status — Phase 1 (watchdog MVP)
+## Settings
 
-The watchdog detects stalls and runs the ladder on Chromium and Firefox.
-Popup shows live status and lifetime stats. Store submissions are Phase 2+.
+The options page (toolbar icon → popup → *Settings*) exposes the four knobs
+with user meaning:
+
+- **Watchdog enabled** — one switch for everything.
+- **Stall threshold** — how long a download may sit without progress
+  (15–900 s, default 90).
+- **Max attempts** — attempts per no-progress window (1–20, default 8).
+- **Restart rung** — the experimental cancel + re-download rung, off by
+  default because it discards partial bytes.
+
+![Unstall settings](docs/screenshots/options-en.png)
+
+Unstall ships in **English and French** (the browser picks the language);
+the locale files live in `public/_locales/` and a CI test keeps them in
+lockstep.
+
+## Status — Phase 2 (hardening + store prep)
+
+The watchdog is feature-complete for Chromium and Firefox; v0.3.0 adds the
+options page, the toolbar badge, EN/FR localization and store submission
+materials.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Repo, WXT + TypeScript scaffold, CI, docs | **done** |
 | 1 | Watchdog MVP: sampler, stall detector, resume ladder, test rig | **done** |
-| 2 | Hardening, options page, Firefox AMO submission | next |
-| 3 | Firefox parity (restart-first ladder) | |
-| 4 | Observability: popup history, badge counts | |
+| 2 | Options page, badge, i18n (EN/FR), hardening, AMO submission kit | **done** — [submission guide](docs/amo-submission.md) |
+| 3 | Firefox parity (restart-first ladder), AMO review | next |
+| 4 | Observability: popup history, richer stats | |
 | 5 | 1.0 polish, Chrome Web Store (needs a one-time $5 dev fee) | |
 
 ## Install a development build
@@ -92,9 +117,11 @@ npm run rig          # → http://127.0.0.1:8787
 
 Open that page in the browser where the extension is loaded, pick a preset
 ("50 MB that stalls 45 s after 3 MB"), and watch the popup detect the stall
-and revive the download. See [test-rig/README.md](test-rig/README.md) for
-all scenarios (including a dead server to watch the give-up path and the
-circuit breaker) and how to compress the timers for quick testing.
+and revive the download. Tip: with default settings a 45 s stall heals on
+its own under the 90 s threshold (by design — we don't touch downloads that
+recover); use the *flaky link* or *dead server* preset with the fast timers
+from [test-rig/README.md](test-rig/README.md) to watch kicks, give-ups and
+the circuit breaker in minutes.
 
 ## Develop
 

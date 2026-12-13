@@ -23,9 +23,9 @@ manager: it does not queue, schedule, or accelerate anything.
 Every heartbeat (1 min): `downloads.search({ state: 'in_progress' })` (plus
 `interrupted` items we already track), normalized into a cross-browser view
 (`src/core/sampler.ts`). No `bytesReceived` progress for `stallAfterSec`
-(default 90 s) ⇒ stalled. Downloads the user paused are recorded as such and
-never touched (D17: any pause we did not flag as ours is treated as the
-user's).
+(default 90 s, user-configurable 15–900 since Phase 2) ⇒ stalled. Downloads
+the user paused are recorded as such and never touched (D17: any pause we
+did not flag as ours is treated as the user's).
 
 ## 4. The resume ladder
 
@@ -38,11 +38,12 @@ user's).
    (loses partial bytes), behind the `experimentalRestart` flag, and only
    from the 4th attempt on.
 
-Between attempts: exponential backoff (30 s → 15 min cap), max 8 attempts
-per no-progress window. Any byte progress resets the counter to 0. While
-`navigator.onLine` is false we hold without counting. After 5 exhausted
-downloads from one host, that host's circuit opens for 24 h (and closes
-early the moment any download on the host moves again).
+Between attempts: exponential backoff (30 s → 15 min cap), max `maxAttempts`
+attempts (default 8, user-configurable 1–20) per no-progress window. Any
+byte progress resets the counter to 0. While `navigator.onLine` is false we
+hold without counting. After 5 exhausted downloads from one host, that
+host's circuit opens for 24 h (and closes early the moment any download on
+the host moves again).
 
 Interrupt classification: `NETWORK_*`, `SERVER_*`, `CRASH` and unknown
 reasons are recoverable (bounded attempts); `FILE_*` is fatal (browser's to
@@ -75,10 +76,10 @@ permissions, no remote code, no accounts, no analytics. The extension never
 issues its own network requests; it only asks the browser's download manager
 to act.
 
-## 7. Module map (Phase 1)
+## 7. Module map
 
 ```
-src/core/            pure, unit-tested (49 tests, no browser needed)
+src/core/            pure, unit-tested (66 tests, no browser needed)
   constants.ts       tunables — every value is a WORKLOG decision
   types.ts           domain types
   sampler.ts         search normalization, host extraction, interrupt classes
@@ -87,18 +88,44 @@ src/core/            pure, unit-tested (49 tests, no browser needed)
   circuit.ts         domain circuit breaker
   ladder.ts          performAction() — the only place that touches downloads
   state.ts           pure state mutations (seed/prune/mark*)
-  config.ts          settings + guardrails
+  status.ts          collectStalled() — one source for popup list + badge (D29)
+  badge.ts           computeBadge() pure decision + permission-free apply
+  config.ts          settings + guardrails (corrupted values are repaired)
+  i18n.ts            t() / applyTranslations() over browser.i18n
   storage.ts         persistence (storage.local)
   heartbeat.ts       tick + wake alarms
   downloads-api.ts   thin browser adapter, injected for tests
 src/entrypoints/
   background.ts      wiring: events → decisions → actions → persistence
   popup/             live status, needs-attention list, stats, pause toggle
+  options/           the four user settings (D24)
+public/_locales/      en + fr messages (D25; parity pinned by tests)
 test-rig/            deliberately misbehaving download server (zero deps)
 scripts/rig-smoke.mjs CI-checked rig smoke test
 ```
 
 Per tick: sample → `decide` per download (pure) → `performAction` for the
-ones that need it → persist → heartbeat. A one-shot `unstall.wake` alarm
-fires early when a backoff or stall maturity lands before the next regular
-tick (D19).
+ones that need it → persist → heartbeat → badge. A one-shot `unstall.wake`
+alarm fires early when a backoff or stall maturity lands before the next
+regular tick (D19).
+
+## 8. Phase 2 additions
+
+- **Options page (D24)** — four controls only (enabled, stall threshold,
+  max attempts, experimental restart); everything else stays a code-level
+  decision. Inputs are clamped (15–900 s, 1–20 attempts) and mirrored by
+  `getSettings()` guardrails, so a corrupted store can never make the
+  watchdog hyperactive; settings written by v0.2.0 gain `maxAttempts` via
+  the defaults merge.
+- **Toolbar badge (D26)** — `computeBadge()` counts needs-attention
+  downloads (user-paused ones excluded), amber while working, red once
+  anything was given up, cleared when the watchdog is paused. `applyBadge()`
+  feature-detects `action` (MV3) vs `browserAction` (Firefox MV2) and is
+  failure-tolerant by design. OS notifications were deliberately deferred
+  (permission footprint vs. value while the browser is closed).
+- **i18n (D25)** — browser-native `_locales` with `default_locale: en`,
+  manifest localized through `__MSG_*__`. Placeholder tokens are canonical
+  lowercase on both sides (`$age$`, `$why$`) — the harness screenshot run
+  caught the uppercase-token bug before shipping. Tests pin key parity,
+  token parity, and that every key referenced from TS/HTML exists in both
+  locales.

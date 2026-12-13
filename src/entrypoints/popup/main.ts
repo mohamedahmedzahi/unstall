@@ -1,14 +1,23 @@
-import type { StatusReport, StalledItem } from '../../core/types';
+import { applyTranslations, t } from '../../core/i18n';
 import { logger } from '../../core/log';
+import type { StatusReport, StalledItem } from '../../core/types';
 
 const log = logger('popup');
 
-const BADGE_LABELS: Record<StalledItem['status'], string> = {
-  stalled: 'stalled',
-  recovering: 'recovering',
-  'given-up': 'gave up',
-  'paused-by-you': 'paused by you',
-};
+/** Translate an attention-list pill. */
+function badgeLabel(status: StalledItem['status']): string {
+  switch (status) {
+    case 'recovering':
+      return t('badgeRecovering');
+    case 'given-up':
+      return t('badgeGaveUp');
+    case 'paused-by-you':
+      return t('badgePausedByYou');
+    case 'stalled':
+    default:
+      return t('badgeStalled');
+  }
+}
 
 let report: StatusReport | null = null;
 
@@ -16,10 +25,18 @@ function el(id: string): HTMLElement | null {
   return document.getElementById(id);
 }
 
+/** 45 → "45s"; 125 → "2m 5s" — locale-neutral by design. */
+function fmtAge(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s === 0 ? `${m}m` : `${m}m ${s}s`;
+}
+
 function render(): void {
   if (!report || (report as any).error) {
     const text = el('status-text');
-    if (text) text.textContent = 'Background not answering — reopen this popup.';
+    if (text) text.textContent = t('bgNotAnswering');
     return;
   }
 
@@ -32,22 +49,20 @@ function render(): void {
   const beat = report.heartbeat;
   if (dot) {
     dot.classList.remove('ok', 'warn', 'bad', 'idle');
-    dot.classList.add(
-      !report.enabled ? 'idle' : !beat ? 'warn' : beat.ok ? 'ok' : 'bad',
-    );
+    dot.classList.add(!report.enabled ? 'idle' : !beat ? 'warn' : beat.ok ? 'ok' : 'bad');
   }
   if (text) {
     if (!report.enabled) {
-      text.textContent = 'Watchdog paused — stalled downloads are left alone.';
+      text.textContent = t('statusPaused');
     } else if (!beat) {
-      text.textContent = 'Waiting for the first heartbeat…';
+      text.textContent = t('statusWaitingFirst');
     } else if (!beat.ok) {
-      text.textContent = `Last tick failed${beat.note ? ` (${beat.note})` : ''}.`;
+      text.textContent = t('statusTickFailed', String(beat.note ?? '?'));
     } else if (beat.note === 'offline') {
-      text.textContent = 'Offline — holding, not counting attempts.';
+      text.textContent = t('statusOffline');
     } else {
       const age = Math.max(0, Math.round((Date.now() - beat.at) / 1000));
-      text.textContent = `Watching — heartbeat ${age}s ago.`;
+      text.textContent = t('statusWatching', fmtAge(age));
     }
   }
 
@@ -68,7 +83,7 @@ function render(): void {
         name.title = `${item.name} — ${item.host}`;
         const badge = document.createElement('span');
         badge.className = `badge ${item.status}`;
-        badge.textContent = BADGE_LABELS[item.status] ?? item.status;
+        badge.textContent = badgeLabel(item.status);
         li.replaceChildren(name, badge);
         list.append(li);
       }
@@ -90,7 +105,7 @@ function render(): void {
 
   const toggle = el('toggle');
   if (toggle) {
-    toggle.textContent = report.enabled ? 'Pause watchdog' : 'Resume watchdog';
+    toggle.textContent = report.enabled ? t('pauseWatchdog') : t('resumeWatchdog');
     toggle.classList.toggle('off', !report.enabled);
   }
 }
@@ -106,6 +121,8 @@ async function refresh(): Promise<void> {
   }
 }
 
+document.title = t('popupTitle');
+applyTranslations();
 void refresh();
 window.setInterval(() => void refresh(), 5000);
 
@@ -121,4 +138,8 @@ toggle?.addEventListener('click', () => {
       log.error('toggle failed', err);
     }
   })();
+});
+
+el('open-options')?.addEventListener('click', () => {
+  void browser.runtime.openOptionsPage();
 });

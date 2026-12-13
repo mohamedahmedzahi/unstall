@@ -4,9 +4,10 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   srcDir: 'src',
   manifest: {
-    name: 'Unstall',
-    description:
-      'Detects stalled downloads and puts them back in motion automatically — locally, with no host permissions.',
+    // Localized (D25): name/description resolve from public/_locales.
+    name: '__MSG_extName__',
+    description: '__MSG_extDesc__',
+    default_locale: 'en',
     permissions: ['downloads', 'storage', 'alarms'],
     // Deliberately NO host_permissions: Unstall never issues its own network
     // requests — it only asks the browser's download manager to act.

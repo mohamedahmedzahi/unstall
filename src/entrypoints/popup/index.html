@@ -30,45 +30,49 @@
 
       <p class="status" id="status">
         <span class="dot" id="beat-dot" aria-hidden="true"></span>
-        <span id="status-text">Checking watchdog…</span>
+        <span id="status-text" data-i18n="statusChecking">Checking watchdog…</span>
       </p>
 
       <section id="attention" class="attention" hidden>
-        <h2>Needs attention</h2>
+        <h2 data-i18n="needsAttention">Needs attention</h2>
         <ul id="attention-list" class="attention-list"></ul>
       </section>
 
       <section class="stats">
         <div class="stat">
           <b id="stat-watching">–</b>
-          <span>active</span>
+          <span data-i18n="statActive">active</span>
         </div>
         <div class="stat">
           <b id="stat-recovered">–</b>
-          <span>recovered</span>
+          <span data-i18n="statRecovered">recovered</span>
         </div>
         <div class="stat">
           <b id="stat-givenup">–</b>
-          <span>gave up</span>
+          <span data-i18n="statGivenUp">gave up</span>
         </div>
         <div class="stat">
           <b id="stat-actions">–</b>
-          <span>fixes</span>
+          <span data-i18n="statFixes">fixes</span>
         </div>
       </section>
 
-      <button id="toggle" class="toggle">Pause watchdog</button>
+      <button id="toggle" class="toggle" data-i18n="pauseWatchdog">Pause watchdog</button>
 
-      <p class="hint">
+      <p class="hint" data-i18n="privacyHint">
         Runs entirely on this device. No host permissions, no accounts, no
         telemetry.
       </p>
 
-      <footer>
+      <footer class="links">
+        <button id="open-options" class="linklike" data-i18n="settingsLink">
+          Settings
+        </button>
         <a
           href="https://github.com/mohamedahmedzahi/unstall"
           target="_blank"
           rel="noreferrer"
+          data-i18n="sourceLink"
           >Source &amp; roadmap</a
         >
       </footer>
