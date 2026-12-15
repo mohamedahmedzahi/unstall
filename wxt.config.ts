@@ -1,9 +1,21 @@
 import { defineConfig } from 'wxt';
 
+// Toolbar/action icon (v0.3.2). WXT auto-discovers public/icon/*.png into
+// manifest.icons; these entries mirror the same files onto the action so the
+// toolbar button carries the brand mark too (16/32 simplified arrow).
+const ACTION_ICONS = {
+  16: 'icon/16.png',
+  32: 'icon/32.png',
+  48: 'icon/48.png',
+  64: 'icon/64.png',
+  96: 'icon/96.png',
+  128: 'icon/128.png',
+};
+
 // See docs/design.md for the architecture behind this manifest.
 export default defineConfig({
   srcDir: 'src',
-  manifest: ({ browser }) => ({
+  manifest: ({ browser, manifestVersion }) => ({
     // Localized (D25): name/description resolve from public/_locales.
     name: '__MSG_extName__',
     description: '__MSG_extDesc__',
@@ -24,6 +36,10 @@ export default defineConfig({
         },
       },
     }),
+    // Custom brand icon (v0.3.2) — replaces the generic AMO puzzle piece.
+    ...(manifestVersion === 2
+      ? { browser_action: { default_icon: ACTION_ICONS } }
+      : { action: { default_icon: ACTION_ICONS } }),
     permissions: ['downloads', 'storage', 'alarms'],
     // Deliberately NO host_permissions: Unstall never issues its own network
     // requests — it only asks the browser's download manager to act.

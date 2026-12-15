@@ -54,11 +54,19 @@ downloads, resume, retry, stall, watchdog, download manager, privacy
 
 **Links**
 
-Homepage / support: https://github.com/mohamedahmedzahi/unstall
+Homepage: https://github.com/mohamedahmedzahi/unstall
+Support site: https://github.com/mohamedahmedzahi/unstall/issues
+
+**Contributions URL** (Additional Details section of Edit Product Page)
+
+https://github.com/sponsors/mohamedahmedzahi — set this up *after* the
+GitHub Sponsors profile is approved. GitHub Sponsors pays out to Tunisia
+via a local bank account, so no PayPal/international card is required.
 
 **Screenshots**
 
-`docs/screenshots/popup-en.png`, `docs/screenshots/options-en.png`
+`docs/screenshots/popup-en.png`, `docs/screenshots/options-en.png` —
+Firefox-window-context shots, 1280×800 (AMO's recommended size).
 
 ---
 

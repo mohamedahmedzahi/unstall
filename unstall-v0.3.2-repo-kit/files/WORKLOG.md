@@ -1,0 +1,157 @@
+# Unstall — WORKLOG
+
+A decision-first log: every entry records what we chose and why, so future-us
+doesn't re-litigate. Sessions run oldest to newest.
+
+## Session 1 — 2026-12-13/14 — research & feasibility (pre-repo)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Browser extension (MV3), not a desktop app or download manager | Zero-install reach; the browser already owns the download queue and exposes pause/resume/retry |
+| D2 | TypeScript + WXT for cross-browser builds | One codebase → Chrome/Edge/Firefox; WXT handles manifest + service-worker vs event-page differences |
+| D3 | Stall detection = alarm-driven polling sampler | `chrome.downloads.onChanged` does NOT fire for `bytesReceived` progress, so "no bytes in N seconds" must be sampled |
+| D4 | Resume ladder: `resume()` → "kick" (pause+resume) → restart (cancel + fresh download) | `resume()` only works on *paused*, not *interrupted*, downloads; each rung is more invasive than the last |
+| D5 | Safety rails: never touch user-paused downloads, attempts cap, per-domain circuit breaker, zero host permissions | Trust is the product. An auto-retry tool that surprises people gets uninstalled |
+| D6 | MV3 service worker + `alarms` + state persisted to `storage.local` | SWs die after ~30 s idle; nothing volatile survives, state must be durable |
+| D7 | Firefox ships restart-first | `browser.downloads.resume()` refuses `NETWORK_FAILED` downloads while the UI Retry works (Mozilla Discourse); re-verify Bug 1467059 before Phase 3 |
+| D8 | Roadmap: 0 scaffold → 1 watchdog MVP → 2 hardening + AMO → 3 Firefox parity → 4 observability → 5 polish/launch | Ship value early, defer the risky Firefox gap |
+
+## Session 2 — 2026-12-14 — Phase 0 (repo scaffold)
+
+Constraints locked with the maintainer (student budget, $0 everywhere):
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D9 | Ship order: GitHub (source + CI artifacts) → AMO → Edge Add-ons; Chrome Web Store deferred | AMO and Edge Add-ons developer accounts are free; CWS needs a one-time $5 fee — deferred until payable, and it is not covered by the GitHub Student Pack as far as we know |
+| D10 | Name: **Unstall** | "un-stall" says exactly what it does; short, pronounceable, no trademark baggage found |
+| D11 | MIT license | Maximal reuse, standard for browser extensions, suits a student portfolio |
+| D12 | `MAX_ATTEMPTS` = 8 (was 5), with resets | A flat 5 punishes flaky-but-alive links; the reset rules below keep 8 safe on dead links |
+| D13 | i18n: English at launch, French as the second locale | Maintainer is in Tunisia (INSAT); French is the natural first follow-up |
+| D14 | CI = GitHub Actions on the public repo, npm, zips uploaded as artifacts | Free for public repos; artifacts let testers install without Node |
+
+Attempt-counter semantics (D12, wired in Phase 1):
+
+- the counter resets to 0 whenever a download makes any forward progress;
+- while `navigator.onLine` is false we hold — no attempt, no count;
+- backoff caps at 15 min, so 8 attempts ≈ 1 h 45 m of trying before we
+  surface a manual action;
+- 5 exhausted downloads from one host in a session trips the per-domain
+  circuit breaker (auto-retries stop, manual action shown).
+
+### Phase 0 checklist
+
+- [x] WXT + TypeScript scaffold, builds for Chromium and Firefox
+- [x] Background heartbeat (alarm) + popup shell
+- [x] CI: typecheck + build + zipped artifacts
+- [x] MIT, README, CONTRIBUTING, design notes, issue templates
+- [x] This worklog
+
+## Session 3 — 2026-12-14 — Phase 1 (watchdog MVP)
+
+Phase 0 shipped by hand: the maintainer force-pushed the scaffold zip from
+Windows (`git push -u origin main --force` over GitHub's auto-init commit),
+surviving a repo rename detour (`unstall` → `Unstall` → `unstall`). The
+GitHub App integration was confirmed healthy ("All repositories", read/write
+code) — the earlier push failure was on our side. First CI run: green.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D15 | Decisions are pure functions (`decide()`, `decide` → `Verdict`) with an injected `DownloadsApi` | Unit-testable without a browser (49 tests, no mocks of the world); side effects isolated in `ladder.ts` and `background.ts` |
+| D16 | Never persist URLs or filenames: tracked state keeps host + counters only; the ladder re-reads the item at action time | The privacy claim in the README stays literally true of `storage.local`; the browser already owns the full item |
+| D17 | Pause attribution: a pause we did not flag as ours = the user's; our own unpause does not reset the attempt counter | We would rather miss one system pause than fight a human; and our kicks must not reset their own counters (self-forgiving ladder) |
+| D18 | Interrupted handling: `NETWORK_*`/`SERVER_*`/`CRASH`/empty reasons join the ladder with attempts preserved; `FILE_*` ignored; `USER_*` untracked | Repeated interrupts must converge to give-up on dead servers, never loop; fatal errors are the browser's to surface |
+| D19 | One-shot `unstall.wake` alarm when a backoff or stall maturity is due before the next 1-min tick | Precision without a faster (Firefox-hostile) period; alarm floors (30 s Chrome / 1 min Firefox) make Firefox timing coarser — accepted |
+| D20 | Circuit opens at 5 give-ups per host, closes after 24 h, and closes early on any recovery on that host | Bounded blast radius for a bad CDN; a single healthy download proves the host is fine again |
+| D21 | Test rig = zero-dep Node server with Range support, deterministic random-access payload, stall-then-resume / hang-forever / Range-ignoring modes | A kicked download must resume mid-file to be realistic; deterministic bytes make corruption false positives impossible |
+| D22 | Debug knobs in settings (`debugMaxAttempts`, `debugBackoffScheduleSec`) are undocumented in the README, documented in test-rig/README.md | Full give-up cycles observable in minutes for humans, without shipping confusing UI |
+| D23 | CI adds vitest + the rig smoke test | The decision core and the rig itself are both pinned by CI, not just by local discipline |
+
+### Phase 1 checklist
+
+- [x] Sampler: `downloads.search` per tick, normalized cross-browser view
+- [x] Stall detector (90 s default, `stallAfterSec` setting)
+- [x] Ladder rungs 1–2 live; rung 3 (restart) behind `experimentalRestart`
+- [x] Offline hold + progress reset + backoff + domain circuit breaker
+- [x] Popup: live status, needs-attention list, stats, pause toggle
+- [x] Test rig + smoke test; 49 unit tests; CI green path extended
+- [x] v0.2.0 tagged and released (refs/tags/v0.2.0)
+
+## Session 4 — 2026-12-13/14 — Phase 2 (hardening, options, i18n, badge, AMO prep)
+
+v0.2.0 was field-tested against the rig: the recoverable scenario completed
+bit-perfect (sha256-verified against the rig's deterministic payload), the
+popup confirmed live ticks ("heartbeat 25 s ago"), and the fast-timer debug
+knobs were exercised from the service worker console. Noted: with default
+settings a 45 s stall self-heals under the 90 s threshold — by design,
+Unstall never touches a download that recovers on its own; the flaky/dead
+presets plus fast timers are how you watch it act.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D24 | Options page surfaces exactly four controls: enabled, stall threshold (15–900 s), max attempts (1–20), experimental restart | Those are the knobs with user meaning; backoff schedule and circuit-breaker thresholds stay code-level decisions (D12). More sliders would just relocate the design into the UI |
+| D25 | i18n = browser-native `_locales` + `browser.i18n`, EN default + FR, manifest localized via `__MSG_*__` + `default_locale` | Zero-dependency and store-recognized; a vitest test pins EN/FR key parity, placeholder-token parity, and that every key used in code/HTML exists in both locales. Building the harness screenshots caught a real token-case bug (`$AGE$` vs placeholder key `age`) — fixed to canonical lowercase before it shipped |
+| D26 | Toolbar badge instead of OS notifications for v0.3 | The badge is permission-free (`action`/`browserAction` feature-detect covers MV3 + Firefox MV2); one glance at the icon says "needs attention", red once anything gave up. `notifications` would widen the permission footprint for a gain that mostly matters while the browser is closed — deferred until users ask |
+| D27 | `maxAttempts` becomes a real setting (default 8, guarded 1–20), debug knob still overrides for the rig | "Is 5 attempts enough?" was the maintainer's first question; now it adjusts per network, while the CI-pinned default stays the recommendation |
+| D28 | AMO prep: firefox zip + sources zip + reviewer notes + EN/FR listing copy under docs/ | AMO is free; the only maintainer-side step is the account + upload (docs/amo-submission.md walks it end to end) |
+| D29 | `collectStalled()` is the single source for both the popup list and the badge | Two derived views of "what needs attention" must never disagree; one pure function feeds both (and is unit-tested) |
+
+### Phase 2 checklist
+
+- [x] Options page (enabled, stall threshold, max attempts, restart toggle)
+- [x] Toolbar badge (needs-attention count; red once anything gave up)
+- [x] i18n: English + French, localized manifest, parity pinned by tests
+- [x] Hardening: settings guardrails (corrupted values repaired, v0.2 stored
+      settings gain `maxAttempts`), badge updated on every tick exit + toggle
+- [x] AMO prep: listing copy EN/FR, 1280×800 screenshots, reviewer notes,
+      step-by-step submission guide
+- [x] 66 unit tests (was 49) + rig smoke test, all wired into CI
+- [ ] AMO submission itself (maintainer step — docs/amo-submission.md)
+
+## Session 5 — 2026-12-14 — v0.3.1 (first AMO upload, manifest fix)
+
+v0.3.0 was pushed (57ffc21, tag v0.3.0) and its firefox zip uploaded to
+AMO. Validation rejected the package: since 2025-11-03 AMO requires every
+new add-on to declare `browser_specific_settings.gecko.data_collection`
+permissions (Firefox 140+ reads the key; older versions ignore it), and a
+warning also flagged the missing add-on ID. Nothing was created on AMO by
+the failed upload. v0.3.1 ships the manifest fix.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D30 | Manifest gains `browser_specific_settings.gecko` with a GUID `id`, `strict_min_version: "140.0"` and `data_collection_permissions` declaring `required: ["none"]` | GUID needs no domain ownership and pins the add-on identity across versions; "none" is the schema's explicit no-collection value and must match the AMO questionnaire answer "none"; Firefox reads the key from 140 on |
+| D31 | Fix repo URL typos (`mohamedahamedzahi` → `mohamedahmedzahi`) in README badge/links, CONTRIBUTING, docs | The CI badge on GitHub was silently broken |
+
+### v0.3.1 checklist
+
+- [x] `gecko.id` + `strict_min_version` + `data_collection_permissions` (`required: ["none"]`) in `wxt.config.ts` manifest
+- [x] Docs and WORKLOG updated; README badge URL repaired
+- [ ] AMO re-upload with v0.3.1 → validation → listing → submit (maintainer)
+
+### Phase 3 — next
+
+- [ ] Firefox parity: restart-first ladder (D7), MV2 event-page timing audit
+- [ ] AMO review feedback, if any
+- [ ] Edge Add-ons submission (free, uses the Chromium zip)
+
+## Session 6 — 2026-12-15 — v0.3.2 (brand icon + listing polish)
+
+v0.3.1 is on AMO awaiting review (file 5398772, submitted Dec 13). The
+listing was complete but the icon was AMO's default green puzzle piece and
+the screenshots floated on empty canvas (VLM review: 5.5–7/10). v0.3.2
+gives Unstall its own identity.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D32 | Custom icon: `public/icon/{16,32,48,64,96,128}.png` — teal-gradient rounded square with the white arc+download-arrow mark from the popup/options logo; simplified arrow-only glyph at 16/32px | WXT auto-discovers `public/icon/*.png` into `manifest.icons`; the full mark is illegible below 48px, small sizes get the arrow only. No letters in the icon (cross-locale, per Extension Workshop guidance) |
+| D33 | `browser_action.default_icon` mirrors `manifest.icons` (via `manifestVersion === 2 ? browser_action : action`) | Firefox falls back to manifest icons, but explicit is what AMO reviewers expect; the merged action also carries `default_popup` from WXT |
+| D34 | Screenshots re-shot in a Firefox dark window context (1280×800): popup over a file-index page, options as `moz-extension://` tab, French popup variant | Old set was a UI island on flat navy (the single biggest VLM critique); AMO recommends 1280×800 and clean UI shots |
+| D35 | `.github/FUNDING.yml` → `github: mohamedahmedzahi`; AMO Contributions URL to point at the GitHub Sponsors profile once set up | GitHub Sponsors supports Tunisia (payout to a local bank account); no PayPal or international card needed |
+
+### v0.3.2 checklist
+
+- [x] Icon set generated from SVG master (cairosvg + PIL LANCZOS), verified
+- [x] `wxt.config.ts` action icons + `package.json` 0.3.2
+- [x] Screenshots regenerated in browser context, embedded in README
+- [x] Build: manifest 6 icon sizes, addons-linter 0 errors (1 benign
+      Firefox-for-Android warning, same as v0.3.1); 66 tests + rig pass
+- [ ] Maintainer: commit/tag v0.3.2, GitHub release, AMO new version upload

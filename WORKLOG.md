@@ -132,3 +132,26 @@ the failed upload. v0.3.1 ships the manifest fix.
 - [ ] Firefox parity: restart-first ladder (D7), MV2 event-page timing audit
 - [ ] AMO review feedback, if any
 - [ ] Edge Add-ons submission (free, uses the Chromium zip)
+
+## Session 6 — 2026-12-15 — v0.3.2 (brand icon + listing polish)
+
+v0.3.1 is on AMO awaiting review (file 5398772, submitted Dec 13). The
+listing was complete but the icon was AMO's default green puzzle piece and
+the screenshots floated on empty canvas (VLM review: 5.5–7/10). v0.3.2
+gives Unstall its own identity.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D32 | Custom icon: `public/icon/{16,32,48,64,96,128}.png` — teal-gradient rounded square with the white arc+download-arrow mark from the popup/options logo; simplified arrow-only glyph at 16/32px | WXT auto-discovers `public/icon/*.png` into `manifest.icons`; the full mark is illegible below 48px, small sizes get the arrow only. No letters in the icon (cross-locale, per Extension Workshop guidance) |
+| D33 | `browser_action.default_icon` mirrors `manifest.icons` (via `manifestVersion === 2 ? browser_action : action`) | Firefox falls back to manifest icons, but explicit is what AMO reviewers expect; the merged action also carries `default_popup` from WXT |
+| D34 | Screenshots re-shot in a Firefox dark window context (1280×800): popup over a file-index page, options as `moz-extension://` tab, French popup variant | Old set was a UI island on flat navy (the single biggest VLM critique); AMO recommends 1280×800 and clean UI shots |
+| D35 | `.github/FUNDING.yml` → `github: mohamedahmedzahi`; AMO Contributions URL to point at the GitHub Sponsors profile once set up | GitHub Sponsors supports Tunisia (payout to a local bank account); no PayPal or international card needed |
+
+### v0.3.2 checklist
+
+- [x] Icon set generated from SVG master (cairosvg + PIL LANCZOS), verified
+- [x] `wxt.config.ts` action icons + `package.json` 0.3.2
+- [x] Screenshots regenerated in browser context, embedded in README
+- [x] Build: manifest 6 icon sizes, addons-linter 0 errors (1 benign
+      Firefox-for-Android warning, same as v0.3.1); 66 tests + rig pass
+- [ ] Maintainer: commit/tag v0.3.2, GitHub release, AMO new version upload
