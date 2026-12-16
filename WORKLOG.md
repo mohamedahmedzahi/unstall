@@ -223,6 +223,65 @@ Main is green again, with the zips verified on the run page.
       8b2f277 (green, but artifacts silently skipped) → a3b152a (D41
       recorded) → 3a0f5b2 (invalid again) → 4905d79 (green: every step
       passes, 749 KB `unstall-<sha>` artifact confirmed on the run page)
-- [ ] Maintainer, optional: add an actionlint step to ci.yml — v1.7.12
+- [x] Maintainer, optional: add an actionlint step to ci.yml — v1.7.12
       verified in a sandbox to flag today's two duplicate-key bugs with
       line-and-column messages while passing the current file clean
+      (added by the maintainer in e40b8e7; verified in main's CI)
+
+## Session 9 — 2026-12-17 — v0.3.3 — Chrome offline/reconnect field bug: root cause + fix
+
+Field report (maintainer, Chrome): a download was going fine; the network
+was cut on purpose; the download sat at 0 B/s (still `in_progress`),
+either the connection returned, still 0 B/s, and eventually Chrome surfaced
+"Failed — Network error". Unstall showed it saw the offline and the online
+transitions (badge + popup heartbeat note) but did nothing to the download
+at any point. Deep source analysis + web research (Chrome extension docs,
+Chromium issue tracker, MDN) isolated five root causes — all fixed here.
+
+**The real reason, in one paragraph:** while offline, the offline hold
+(D12) correctly did nothing. After reconnect, the watchdog did kick
+(pause+resume), but Chrome's re-request against a freshly reconnected but
+still-warming route wedged → the item flipped to `interrupted` /
+NETWORK_FAILED. From that moment the only rung that could ever finish the
+job — restart — was unreachable: `experimentalRestart` defaults to off and
+needs 4 prior attempts. Meanwhile the rung it did use, `resume()`, is
+guaranteed to fail on non-resumable downloads — Chromium's own extension
+API source rejects it with "DownloadItem.canResume must be true" — so the
+ladder burned its budget on doomed resumes (invisible: console-only logs
+in a SW that dies ~30 s later) and converged to give-up. Chrome itself has
+never auto-resumed interrupted downloads (crbug 40298484, open since
+2009) — which is exactly the job Unstall exists to do, and the v0.3.2
+ladder structurally could not do it.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D44 | `escalate` flag: a resume/kick that actually errored marks the download; the next decision goes to restart | Retrying a refused `resume()` is a dead loop; the error string is the ground truth that rung 1 is closed |
+| D45 | `autoRestart` setting (default ON): restart automatically when a network-class interrupt has `canResume === false` or `escalate`; replacement downloads inherit the spent attempts (loop bound = give-up + circuit breaker); `experimentalRestart` keeps its old meaning for merely-stalled items | Chrome's own recovery for a non-resumable "Failed — Network error" is the Retry button — a fresh download. Without a reachable restart rung the mission is structurally impossible; with inheritance, restart loops converge like every other retry |
+| D46 | Recovery sweep on the offline → online transition: persisted `net {online, offlineSince}` state + `amnesty()` resets attempts/backoff/escalate/givenUp for everything that stalled or failed during the outage (never user-paused items), plus `online`/`offline` SW event listeners as a fast path (alarm tick remains the reliable path when the SW was dormant) | The failures accumulated during OUR outage were not the hosts' fault; punishing them with earned backoff after reconnect is the watchdog fighting yesterday's war. First tick after reconnect now acts immediately |
+| D47 | Diagnostic ring buffer (`unstall:diaglog`, 1000 entries, storage.local): SW starts, net transitions, sweeps, verdicts, ladder actions with verbatim API errors, delta translations; popup Diagnostics section with tail view + Copy report + Clear; entries never contain URLs or filenames (D16 extended to logs) | "It didn't do anything" was unanswerable in the field — the console of a dead SW is not evidence. Now the exact failing call, time and error (e.g. `DownloadItem.canResume must be true`) are on-device and copyable |
+| D48 | Kick hardening: `lastActionAt` + 10-min kick-staleness rescue (a wedged wePaused no longer freezes a download as 'kick-in-flight' forever); in-memory `ourPauses` set + an immediate saveState after a kick so the paused/unpaused deltas of OUR kick can never be misattributed to the user (or reset our own attempt counter) | Two latent races found while fixing D45: a lost unpause event wedged the watchdog permanently, and the D18 user-pause attribution had a load/save window that could mislabel our own kick |
+
+Also: `canResume` is now read from the DownloadItem (Chrome + Firefox
+expose it) and feeds the decision directly — doomed resumes are skipped
+the moment the browser says resumption is impossible. Config guardrail:
+`autoRestart` only turns off on an explicit `false` (corrupted/missing
+values repair to ON).
+
+### Session 9 checklist
+
+- [x] Root-cause analysis: full source read + Chrome/Chromium/MDN research
+      (resume() semantics, canResume, NETWORK_FAILED behavior, crbug
+      40298484, M140 resume security fix 436887350 as a watch item — verbatim
+      error strings now land in the diaglog if it ever bites)
+- [x] R1 — recovery sweep (D46): net transition detection + amnesty +
+      online/offline listeners + tick-based fallback
+- [x] R2 — mission-completing ladder (D44/D45): canResume-aware decisions,
+      escalate-on-error, autoRestart default, attempt inheritance
+- [x] Diagnostics (D47): ring buffer + popup tail/Copy/Clear + report
+      renderer (PII-free, unit-tested)
+- [x] Kick hardening (D48): staleness rescue + ourPauses race guard
+- [x] Options page: "Restart downloads that can't resume" toggle (EN/FR)
+- [x] 78 unit tests (was 66): canResume paths, escalate, kick-stale,
+      amnesty, diaglog ring + report, autoRestart guardrails
+- [x] tsc clean, chromium + firefox builds green
+- [ ] Maintainer: review + merge PR, tag v0.3.3, upload to AMO/CWS as planned
