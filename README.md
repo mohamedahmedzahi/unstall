@@ -32,17 +32,33 @@ and the ladder climbs:
 2. **kick** — `pause()` + `resume()`, the fix for in-progress-but-dead
    downloads (the common case). Honors the server's `Range` support, so the
    download continues from the same byte, not from zero.
-3. **restart** — cancel + re-download from the original URL. Destructive
-   (partial bytes are lost), so it is **off by default** behind the
+3. **restart** — cancel + re-download from the original URL. Used when the
+   browser itself says the download cannot be resumed (a failed network
+   download whose server didn't allow `Range` requests — exactly what
+   Chrome's own *Retry* button does). Partial bytes are lost, so it can be
+   turned off with the *Restart downloads that can't resume* setting;
+   for merely *stalled* downloads it stays behind the opt-in
    `experimentalRestart` setting.
 
 Interrupted downloads with network-ish reasons (timeouts, disconnects,
 server errors) are auto-resumed too; file errors (disk full, access denied)
 are left for the browser to surface.
 
+**When your connection drops and comes back**, Unstall notices the
+offline → online transition and immediately runs a recovery sweep: every
+ download that stalled or failed while the network was down gets a fresh
+ retry budget (the failure was the network's, not the server's) and the
+ ladder acts right away instead of waiting out its backoff.
+
 The toolbar icon carries a **badge** counting downloads that need attention
 — amber while we are working on them, red once anything was given up — so a
 glance at the icon is enough while the popup is closed.
+
+The popup's **Diagnostics** section is a built-in black-box flight recorder:
+every network transition, watchdog decision, ladder action and browser API
+error (verbatim, e.g. `DownloadItem.canResume must be true`) is kept in a
+bounded on-device log that can be copied as a plain-text report — so "it
+didn't do anything" becomes "exactly this failed, at this time".
 
 ### Safety rails
 
@@ -50,8 +66,11 @@ glance at the icon is enough while the popup is closed.
   trigger ourselves is treated as the user's.
 - **Bounded retries**: 8 attempts per no-progress window (configurable,
   1–20), resetting whenever the download makes progress again. Backoff
-  30 s → 15 min cap (~1 h 45 m of trying in the worst case).
-- **Offline hold**: while the network is down, no attempts and no counting.
+  30 s → 15 min cap (~1 h 45 m of trying in the worst case). A replacement
+  download inherits the attempts of the one it replaced, so restart loops
+  converge too.
+- **Offline hold**: while the network is down, no attempts and no counting —
+  then one immediate recovery sweep when it returns.
 - **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
   auto-retrying that host for 24 h.
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No
@@ -60,15 +79,18 @@ glance at the icon is enough while the popup is closed.
 
 ## Settings
 
-The options page (toolbar icon → popup → *Settings*) exposes the four knobs
+The options page (toolbar icon → popup → *Settings*) exposes the five knobs
 with user meaning:
 
 - **Watchdog enabled** — one switch for everything.
 - **Stall threshold** — how long a download may sit without progress
   (15–900 s, default 90).
 - **Max attempts** — attempts per no-progress window (1–20, default 8).
-- **Restart rung** — the experimental cancel + re-download rung, off by
-  default because it discards partial bytes.
+- **Restart downloads that can't resume** — automatic restart for
+  network-failed downloads the browser cannot resume (on by default; like
+  Chrome's *Retry* button).
+- **Restart rung (experimental)** — extend restarts to merely-stalled
+  downloads after gentler fixes fail.
 
 ![Unstall settings](docs/screenshots/options-en.png)
 
