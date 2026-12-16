@@ -1,4 +1,4 @@
-import { MAX_ATTEMPTS, RUNG3_AFTER_ATTEMPTS } from './constants';
+import { KICK_STALE_MS, MAX_ATTEMPTS, RUNG3_AFTER_ATTEMPTS } from './constants';
 import { domainBlocked } from './circuit';
 import { classifyInterrupt } from './sampler';
 import type {
@@ -53,12 +53,33 @@ export function decide(input: DecideInput): Verdict {
     const cls = classifyInterrupt(item.reason);
     if (cls === 'user') return { kind: 'untracked', why: 'user-canceled' };
     if (cls === 'fatal') return { kind: 'ignore', why: 'fatal-interrupt' };
+    // D45: when the browser itself says the download cannot be resumed
+    // (canResume=false), or a previous resume actually errored (escalate),
+    // rung 1 is a dead end — Chromium rejects resume() with
+    // "DownloadItem.canResume must be true". If restarts are allowed at
+    // all, go straight to rung 3; that is exactly what Chrome's own UI
+    // offers ("Retry") for a non-resumable network failure.
+    const restartAllowed = settings.autoRestart || settings.experimentalRestart;
+    const resumeIsDeadEnd = item.canResume === false || tracked.escalate === true;
+    if (restartAllowed && resumeIsDeadEnd) {
+      return attemptGate(settings, tracked, now, 'restart', 'interrupted');
+    }
     return attemptGate(settings, tracked, now, 'resume', 'interrupted');
   }
 
-  // Paused: ours mid-kick → wait; the user's → hands off; else a plain resume.
+  // Paused: ours mid-kick → wait (unless wedged, D48); the user's → hands
+  // off; else a plain resume.
   if (item.paused) {
-    if (tracked.wePaused) return { kind: 'ignore', why: 'kick-in-flight' };
+    if (tracked.wePaused) {
+      // D48 kick-staleness rescue: a kick whose resume never materialized
+      // (event lost, SW died mid-kick) must not freeze the watchdog. After
+      // KICK_STALE_MS we finish the job ourselves with a plain resume.
+      const staleSince = tracked.lastActionAt ?? tracked.lastProgressAt;
+      if (now - staleSince > KICK_STALE_MS) {
+        return attemptGate(settings, tracked, now, 'resume', 'paused');
+      }
+      return { kind: 'ignore', why: 'kick-in-flight' };
+    }
     if (tracked.pausedByUser) return { kind: 'ignore', why: 'user-paused' };
     return attemptGate(settings, tracked, now, 'resume', 'paused');
   }
@@ -76,8 +97,13 @@ export function decide(input: DecideInput): Verdict {
 }
 
 function actionFor(tracked: TrackedDownload, settings: Settings): LadderAction {
-  // Rung 3 only when the flag is on AND the gentle rungs already failed.
+  // Experimental rung 3: after RUNG3_AFTER_ATTEMPTS failed kicks (flag on).
   if (settings.experimentalRestart && tracked.attempts + 1 >= RUNG3_AFTER_ATTEMPTS) {
+    return 'restart';
+  }
+  // D45: once a resume actually errored (escalate), more kicks/resumes into
+  // the same dead request are pointless — a restart is the only rung left.
+  if (settings.autoRestart && tracked.escalate === true) {
     return 'restart';
   }
   return 'kick';

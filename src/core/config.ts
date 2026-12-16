@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stallAfterSec: DEFAULT_STALL_AFTER_SEC,
   maxAttempts: MAX_ATTEMPTS,
   experimentalRestart: false,
+  autoRestart: true,
 };
 
 /** Integer clamp with a fallback for values that are not usable at all. */
@@ -30,6 +31,9 @@ export async function getSettings(): Promise<Settings> {
   // Guardrails: a corrupted value must never make the watchdog hyperactive.
   merged.stallAfterSec = clampInt(merged.stallAfterSec, 10, 3600, DEFAULT_STALL_AFTER_SEC);
   merged.maxAttempts = clampInt(merged.maxAttempts, 1, 20, MAX_ATTEMPTS);
+  // D45: only an explicit false disables auto-restart; anything corrupted
+  // (missing on pre-0.3.3 stores, non-boolean) falls back to ON.
+  merged.autoRestart = merged.autoRestart !== false;
 
   // Debug knobs (test rig): invalid values fall back to "use the constant".
   if (merged.debugMaxAttempts !== undefined) {
