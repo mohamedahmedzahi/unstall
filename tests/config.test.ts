@@ -48,6 +48,16 @@ describe('settings guardrails', () => {
     const s = await getSettings();
     expect(s.maxAttempts).toBe(MAX_ATTEMPTS);
     expect(s.stallAfterSec).toBe(45);
+    expect(s.autoRestart).toBe(true); // v0.3.3: on unless explicitly disabled
+  });
+
+  it('keeps an explicit autoRestart=false, repairs a corrupted one (D45)', async () => {
+    await saveSettings({ ...DEFAULT_SETTINGS, autoRestart: false });
+    expect((await getSettings()).autoRestart).toBe(false);
+
+    const corrupted = { ...DEFAULT_SETTINGS, autoRestart: 'yes' as unknown as boolean };
+    store.set(SETTINGS_KEY, corrupted);
+    expect((await getSettings()).autoRestart).toBe(true);
   });
 
   it('drops invalid debug knobs, keeps valid ones', async () => {
