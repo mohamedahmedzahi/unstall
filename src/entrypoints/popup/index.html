@@ -57,6 +57,19 @@
         </div>
       </section>
 
+      <details id="diag" class="diag">
+        <summary data-i18n="diagTitle">Diagnostics</summary>
+        <ul id="diag-list" class="diag-list"></ul>
+        <div class="diag-actions">
+          <button id="diag-copy" class="linklike" data-i18n="diagCopy">
+            Copy diagnostics
+          </button>
+          <button id="diag-clear" class="linklike danger" data-i18n="diagClear">
+            Clear
+          </button>
+        </div>
+      </details>
+
       <button id="toggle" class="toggle" data-i18n="pauseWatchdog">Pause watchdog</button>
 
       <p class="hint" data-i18n="privacyHint">
@@ -70,7 +83,7 @@
         </button>
         <a
           href="https://github.com/mohamedahmedzahi/unstall"
-          target="_blank"
+          target="blank"
           rel="noreferrer"
           data-i18n="sourceLink"
           >Source &amp; roadmap</a
