@@ -136,7 +136,7 @@ npm run rig        # flaky download server for manual testing
 npm run zip        # production zips in .output/
 ```
 
-Requires Node 20.19+. Contributions welcome — see
+Requires Node 22.12+. Contributions welcome — see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
