@@ -196,6 +196,7 @@ This session cleans both up.
 | D38 | CI installs with `npm ci` instead of `npm install`, plus an npm cache on setup-node | The lockfile is now committed and in sync; `npm ci` refuses to run if package.json and the lockfile ever drift apart again, so another stale-lockfile failure cannot slip through CI silently. The cache cuts runner install time |
 | D39 | WORKLOG deduplicated — Session 7 kept exactly once | The log is the product's memory; one decision, one row. A triple-pasted block from a flaky morning would erode trust in it |
 | D40 | vitest 3.2.4 → ^5.1.2 (validated, maintainer push queued) | `npm audit`: tinypool ≤2.1.1 (2 critical: prototype-pollution → RCE gadgets) and @vitest/mocker ≤4.1.11 (moderate: path traversal) — dev-only exposure, fixed by vitest 5.1.2. Clean-room check: same 66/66 tests green, tsc clean, `npm audit` reports 0 findings |
+| D41 | Never blindly re-run pasted commands after a pull/merge | This morning it caused a triple-paste in WORKLOG, and this time a double-write of cache: npm invalidated the workflow |
 
 ### Session 8 checklist
 
@@ -205,9 +206,9 @@ This session cleans both up.
       App token lacks the separate `workflows` permission, so it cannot
       commit `.github/workflows/*`; the CI file edit goes to the
       maintainer below)
-- [ ] Maintainer: 2-line CI edit in `.github/workflows/ci.yml` —
+- [x] Maintainer: 2-line CI edit in `.github/workflows/ci.yml` —
       `npm install` → `npm ci`, and `cache: npm` on setup-node; push
-- [ ] Maintainer: apply the vitest bump — `npm install -D vitest@^5.1.2`,
+- [x] Maintainer: apply the vitest bump — `npm install -D vitest@^5.1.2`,
       then commit `package.json` + `package-lock.json` and push
-- [ ] Optional: delete the merged branches (`fix/ci-typecheck-node-types`,
+- [x] Optional: delete the merged branches (`fix/ci-typecheck-node-types`,
       `chore/ci-hardening` once PR #2 merges)
