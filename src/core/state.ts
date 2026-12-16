@@ -49,6 +49,7 @@ export function markProgress(tracked: TrackedDownload, bytes: number, now: numbe
   tracked.wePaused = false;
   tracked.givenUp = false;
   tracked.lastAction = undefined;
+  tracked.escalate = false;
 }
 
 /** Record a spent ladder attempt and the backoff it earned. */
@@ -56,8 +57,23 @@ export function markAttempt(
   tracked: TrackedDownload,
   action: LadderAction,
   nextAttemptAt: number,
+  now: number,
 ): void {
   tracked.attempts += 1;
   tracked.lastAction = action;
+  tracked.lastActionAt = now;
   tracked.nextAttemptAt = nextAttemptAt;
+}
+
+/**
+ * Outage amnesty (D46): connectivity is back — reset the ladder budget for
+ * one tracked download. The failures it accumulated happened while OUR
+ * network was down; the host was never given a fair chance. Never touches
+ * user-paused downloads (D18 still rules).
+ */
+export function amnesty(tracked: TrackedDownload): void {
+  tracked.attempts = 0;
+  tracked.nextAttemptAt = 0;
+  tracked.escalate = false;
+  tracked.givenUp = false;
 }

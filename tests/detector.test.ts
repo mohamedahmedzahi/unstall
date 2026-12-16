@@ -6,7 +6,7 @@ import type {
   TrackedDownload,
   WatchdogStats,
 } from '../src/core/types';
-import { emptyState, markAttempt, markProgress, pruneMissing, seedTrack } from '../src/core/state';
+import { emptyState, markAttempt, markProgress, pruneMissing, seedTrack, amnesty } from '../src/core/state';
 import { backoffMs } from '../src/core/backoff';
 
 const NOW = 1_000_000_000;
@@ -16,6 +16,7 @@ const settings = (over: Partial<Settings> = {}): Settings => ({
   stallAfterSec: 90,
   maxAttempts: 8,
   experimentalRestart: false,
+  autoRestart: true,
   ...over,
 });
 
@@ -148,10 +149,75 @@ describe('decide', () => {
     expect(
       decide({ tracked: tracked({ attempts: 1 }), item: item(), settings: withFlag, domains: {}, now: NOW }),
     ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
-    // and without the flag it never restarts
+    // and with both restart settings off it never restarts
     expect(
-      decide({ tracked: tracked({ attempts: 7 }), item: item(), settings: settings(), domains: {}, now: NOW }),
+      decide({ tracked: tracked({ attempts: 7 }), item: item(), settings: settings({ autoRestart: false }), domains: {}, now: NOW }),
     ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('restarts a network interrupt the browser says is non-resumable (D45)', () => {
+    // canResume=false → resume() would fail with Chromium's
+    // "DownloadItem.canResume must be true" — go straight to restart.
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+    // unknown resumability → keep the cheap resume rung first
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED' }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
+    // resumable → plain resume
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
+    // non-resumable but restarts disabled → old semantics (a doomed resume)
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false }),
+        settings: settings({ autoRestart: false, experimentalRestart: false }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
+  });
+
+  it('restarts once a resume actually errored, even on stalled items (D45)', () => {
+    // escalate=true (a resume/kick errored) + autoRestart on → restart
+    expect(
+      decide({ tracked: tracked({ escalate: true }), item: item(), settings: settings(), domains: {}, now: NOW }),
+    ).toEqual({ kind: 'act', action: 'restart', trigger: 'stalled' });
+    // escalate but autoRestart off → old semantics, kicks keep coming
+    expect(
+      decide({ tracked: tracked({ escalate: true }), item: item(), settings: settings({ autoRestart: false }), domains: {}, now: NOW }),
+    ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+    // interrupted + escalate → restart (resume already proved dead)
+    expect(
+      decide({
+        tracked: tracked({ escalate: true }),
+        item: item({ state: 'interrupted', reason: 'NETWORK_TIMEOUT' }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
   });
 
   it('resumes a system-paused download', () => {
@@ -178,13 +244,30 @@ describe('decide', () => {
 
   it('waits while our own kick is in flight', () => {
     const verdict = decide({
-      tracked: tracked({ wePaused: true, lastProgressAt: NOW }),
+      tracked: tracked({ wePaused: true, lastProgressAt: NOW, lastActionAt: NOW - 30_000 }),
       item: item({ paused: true }),
       settings: settings(),
       domains: {},
       now: NOW,
     });
     expect(verdict).toEqual({ kind: 'ignore', why: 'kick-in-flight' });
+  });
+
+  it('rescues a kick wedged mid-flight instead of ignoring it forever (D48)', () => {
+    // 11 minutes after the kick started, the unpause never materialized —
+    // the watchdog finishes the kick itself with a plain resume.
+    const verdict = decide({
+      tracked: tracked({
+        wePaused: true,
+        lastProgressAt: NOW - 11 * 60_000,
+        lastActionAt: NOW - 11 * 60_000,
+      }),
+      item: item({ paused: true }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'resume', trigger: 'paused' });
   });
 
   it('resumes recoverable interrupts, untracks cancels, ignores fatal ones', () => {
@@ -224,21 +307,37 @@ describe('decide', () => {
 
 describe('state helpers', () => {
   it('markProgress resets the no-progress window (D12 reset rule)', () => {
-    const t = tracked({ attempts: 4, nextAttemptAt: NOW + 60_000, givenUp: false, lastAction: 'kick' });
+    const t = tracked({ attempts: 4, nextAttemptAt: NOW + 60_000, givenUp: false, lastAction: 'kick', escalate: true });
     markProgress(t, 5000, NOW);
     expect(t.attempts).toBe(0);
     expect(t.nextAttemptAt).toBe(0);
     expect(t.lastBytes).toBe(5000);
     expect(t.lastProgressAt).toBe(NOW);
     expect(t.lastAction).toBeUndefined();
+    expect(t.escalate).toBe(false);
   });
 
-  it('markAttempt increments and records backoff', () => {
+  it('markAttempt increments and records backoff + timestamp', () => {
     const t = tracked();
-    markAttempt(t, 'kick', NOW + backoffMs(1));
+    markAttempt(t, 'kick', NOW + backoffMs(1), NOW);
     expect(t.attempts).toBe(1);
     expect(t.lastAction).toBe('kick');
+    expect(t.lastActionAt).toBe(NOW);
     expect(t.nextAttemptAt).toBe(NOW + 30_000);
+  });
+
+  it('amnesty resets the ladder budget after an outage (D46)', () => {
+    const t = tracked({
+      attempts: 5,
+      nextAttemptAt: NOW + 300_000,
+      escalate: true,
+      givenUp: true,
+    });
+    amnesty(t);
+    expect(t.attempts).toBe(0);
+    expect(t.nextAttemptAt).toBe(0);
+    expect(t.escalate).toBe(false);
+    expect(t.givenUp).toBe(false);
   });
 
   it('seedTrack and pruneMissing keep the map in sync with the sample', () => {

@@ -101,6 +101,12 @@
   "optAttemptsHint": {
     "message": "Par fenêtre sans progression ; le compteur se remet à zéro dès que des octets circulent. L'intervalle passe de 30 s à 15 min entre les tentatives."
   },
+  "optAutoRestartLabel": {
+    "message": "Relancer intégralement les téléchargements non reprenables"
+  },
+  "optAutoRestartHint": {
+    "message": "Quand un téléchargement échoue pour une erreur réseau et que le navigateur ne peut pas le reprendre, Unstall le relance de zéro — comme le bouton Réessayer de Chrome. Les octets déjà reçus sont perdus, mais le téléchargement se termine."
+  },
   "optAdvanced": {
     "message": "Avancé"
   },
@@ -115,5 +121,20 @@
   },
   "optReset": {
     "message": "Rétablir les valeurs par défaut"
+  },
+  "diagTitle": {
+    "message": "Diagnostics"
+  },
+  "diagEmpty": {
+    "message": "Rien d'enregistré pour l'instant."
+  },
+  "diagCopy": {
+    "message": "Copier les diagnostics"
+  },
+  "diagCopied": {
+    "message": "Copié !"
+  },
+  "diagClear": {
+    "message": "Effacer"
   }
 }

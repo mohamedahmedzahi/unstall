@@ -61,6 +61,19 @@
           </span>
           <input id="opt-attempts" type="number" min="1" max="20" step="1" value="8" />
         </label>
+
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optAutoRestartLabel">Restart downloads that can't resume</b>
+            <small data-i18n="optAutoRestartHint">
+              When a download fails with a network error and the browser
+              cannot resume it, Unstall starts it over from scratch — like
+              Chrome's own Retry button. Partial bytes are lost, but the
+              download finishes.
+            </small>
+          </span>
+          <input id="opt-autorestart" type="checkbox" class="switch" checked />
+        </label>
       </section>
 
       <section class="group">

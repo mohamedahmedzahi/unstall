@@ -32,6 +32,8 @@ export function toView(raw: any): DownloadItemView {
     filename: typeof raw.filename === 'string' ? baseName(raw.filename) : undefined,
     // Chrome calls it interruptReason; Firefox calls it error.
     reason: String(raw.interruptReason ?? raw.error ?? ''),
+    // Chrome and Firefox both expose canResume; keep undefined when absent.
+    canResume: typeof raw.canResume === 'boolean' ? raw.canResume : undefined,
   };
 }
 

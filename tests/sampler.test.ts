@@ -64,6 +64,14 @@ describe('toView', () => {
     expect(view.host).toBe('(invalid)');
     expect(view.filename).toBeUndefined();
     expect(view.reason).toBe('');
+    expect(view.canResume).toBeUndefined();
+  });
+
+  it('carries canResume through when the browser reports it (D45)', () => {
+    expect(toView({ id: 1, canResume: false, state: 'interrupted', paused: false, bytesReceived: 2, totalBytes: 4 }).canResume).toBe(false);
+    expect(toView({ id: 1, canResume: true, state: 'in_progress', paused: true, bytesReceived: 2, totalBytes: 4 }).canResume).toBe(true);
+    // junk values fall back to unknown, never to a wrong boolean
+    expect(toView({ id: 1, canResume: 'false', state: 'in_progress', paused: false, bytesReceived: 2, totalBytes: 4 }).canResume).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 import { applyTranslations, t } from '../../core/i18n';
 import { logger } from '../../core/log';
-import type { StatusReport, StalledItem } from '../../core/types';
+import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../core/types';
 
 const log = logger('popup');
 
@@ -20,6 +20,7 @@ function badgeLabel(status: StalledItem['status']): string {
 }
 
 let report: StatusReport | null = null;
+let diagReport: DiagReport | null = null;
 
 function el(id: string): HTMLElement | null {
   return document.getElementById(id);
@@ -120,6 +121,90 @@ async function refresh(): Promise<void> {
     render();
   }
 }
+
+// --- diagnostics (D47) ------------------------------------------------------
+
+/** Compact `HH:MM:SS level event k=v…` line for one entry. */
+function fmtDiagEntry(e: DiagEntry): string {
+  const time = new Date(e.t).toISOString().slice(11, 19);
+  const data = e.data
+    ? ' ' +
+      Object.entries(e.data)
+        .filter(([k]) => k !== 'host' || e.event.startsWith('dl.'))
+        .map(([k, v]) => `${k}=${typeof v === 'string' ? v : String(v)}`)
+        .join(' ')
+    : '';
+  return `${time} ${e.level} ${e.event}${data}`;
+}
+
+function renderDiag(): void {
+  const list = el('diag-list');
+  if (!list) return;
+  list.replaceChildren();
+  const entries = diagReport?.entries ?? [];
+  if (entries.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = t('diagEmpty');
+    list.append(li);
+    return;
+  }
+  for (const e of entries.slice(-10).reverse()) {
+    const li = document.createElement('li');
+    li.textContent = fmtDiagEntry(e);
+    li.title = fmtDiagEntry(e);
+    list.append(li);
+  }
+}
+
+async function loadDiag(): Promise<void> {
+  try {
+    diagReport = (await browser.runtime.sendMessage({ type: 'unstall:diaglog' })) as DiagReport;
+    renderDiag();
+  } catch (err) {
+    log.error('diaglog request failed', err);
+  }
+}
+
+document.getElementById('diag')?.addEventListener('toggle', (e) => {
+  if ((e.target as HTMLDetailsElement).open) void loadDiag();
+});
+
+document.getElementById('diag-copy')?.addEventListener('click', () => {
+  void (async () => {
+    const button = document.getElementById('diag-copy');
+    try {
+      // Fetch fresh so the clipboard holds everything up to this second.
+      diagReport = (await browser.runtime.sendMessage({ type: 'unstall:diaglog' })) as DiagReport;
+      renderDiag();
+      const text =
+        diagReport && 'report' in diagReport && typeof diagReport.report === 'string'
+          ? diagReport.report
+          : '';
+      if (text) await navigator.clipboard.writeText(text);
+      if (button) {
+        button.textContent = t('diagCopied');
+        window.setTimeout(() => {
+          button.textContent = t('diagCopy');
+        }, 1600);
+      }
+    } catch (err) {
+      log.error('copy diagnostics failed', err);
+    }
+  })();
+});
+
+document.getElementById('diag-clear')?.addEventListener('click', () => {
+  void (async () => {
+    try {
+      await browser.runtime.sendMessage({ type: 'unstall:diaglog-clear' });
+      diagReport = null;
+      renderDiag();
+    } catch (err) {
+      log.error('clear diagnostics failed', err);
+    }
+  })();
+});
 
 document.title = t('popupTitle');
 applyTranslations();

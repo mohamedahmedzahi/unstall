@@ -15,7 +15,9 @@ manager: it does not queue, schedule, or accelerate anything.
 | MV3 service workers die after ~30 s idle | all logic is alarm-driven, state persisted to `storage.local` |
 | `downloads.onChanged` does not fire for `bytesReceived` | stall detection must poll and sample |
 | `downloads.resume()` only works on *paused*, not *interrupted* | a ladder of escalating fixes |
+| `resume()` errors on non-resumable interrupts (Chromium: "DownloadItem.canResume must be true") | the ladder reads `canResume` and escalates to restart (D45) |
 | Firefox `browser.downloads.resume()` refuses `NETWORK_FAILED` while UI Retry works | Firefox ships restart-first (Phase 3) |
+| Chrome never auto-resumes after a network interruption (crbug 40298484, since 2009) | Unstall runs a recovery sweep on the offline → online transition (D46) |
 | alarms floor: 1 min on Firefox | detection latency budget is ~1–2 min |
 
 ## 3. Detection (Phase 1, implemented)
@@ -34,16 +36,24 @@ did not flag as ours is treated as the user's).
 2. **kick** — `pause()` then `resume()`. Unsticks downloads stuck in an
    in-progress-but-dead state (the common case). Servers that honor `Range`
    continue from the same byte.
-3. **restart** — `cancel()` + re-download from the original URL. Destructive
-   (loses partial bytes), behind the `experimentalRestart` flag, and only
-   from the 4th attempt on.
+3. **restart** — `cancel()` + re-download from the original URL. Used
+   automatically (D45) when the browser says the download cannot be resumed
+   (`canResume === false`, or a resume attempt actually errored — the
+   `escalate` flag) and the failure is network-class; that is exactly what
+   Chrome's own *Retry* button offers for "Failed — Network error". For
+   merely-stalled downloads it stays behind `experimentalRestart` from the
+   4th attempt on. A replacement download inherits the spent attempts of
+   the one it replaced, so restart loops converge to give-up + circuit.
 
 Between attempts: exponential backoff (30 s → 15 min cap), max `maxAttempts`
 attempts (default 8, user-configurable 1–20) per no-progress window. Any
 byte progress resets the counter to 0. While `navigator.onLine` is false we
-hold without counting. After 5 exhausted downloads from one host, that
-host's circuit opens for 24 h (and closes early the moment any download on
-the host moves again).
+hold without counting; on the first online tick after an outage a
+**recovery sweep** (D46) resets the budget of everything that stalled or
+interrupted while the network was down (the hosts never got a fair chance)
+and the ladder acts immediately. After 5 exhausted downloads from one host,
+that host's circuit opens for 24 h (and closes early the moment any download
+on the host moves again).
 
 Interrupt classification: `NETWORK_*`, `SERVER_*`, `CRASH` and unknown
 reasons are recoverable (bounded attempts); `FILE_*` is fatal (browser's to
@@ -57,9 +67,10 @@ surface); `USER_*` untouchable.
 {
   version: 1,
   downloads: { [id]: { host, lastBytes, lastProgressAt, attempts, nextAttemptAt,
-                       pausedByUser, wePaused, givenUp, lastAction } },
+                       pausedByUser, wePaused, givenUp, lastAction, lastActionAt, escalate } },
   domains:   { [host]: { count, until } },   // circuit breaker
   stats:     { recovered, givenUp, actions: { resume, kick, restart } },
+  net:       { online, offlineSince },       // R1 sweep state (optional, v0.3.3)
   updatedAt
 }
 ```
@@ -67,7 +78,9 @@ surface); `USER_*` untouchable.
 Host names only — full URLs and filenames are never persisted (D16). The
 ladder re-reads the live download item at action time to get the URL for a
 restart; the popup's status response includes display names resolved
-on-the-fly, in memory only.
+on-the-fly, in memory only. The diagnostic ring (D47) follows the same rule:
+ids, hosts, byte counts, interrupt reasons and verbatim API error strings,
+bounded to 1000 entries, never URLs or filenames.
 
 ## 6. Privacy posture
 
@@ -79,7 +92,7 @@ to act.
 ## 7. Module map
 
 ```
-src/core/            pure, unit-tested (66 tests, no browser needed)
+src/core/            pure, unit-tested (78 tests, no browser needed)
   constants.ts       tunables — every value is a WORKLOG decision
   types.ts           domain types
   sampler.ts         search normalization, host extraction, interrupt classes
@@ -91,6 +104,7 @@ src/core/            pure, unit-tested (66 tests, no browser needed)
   status.ts          collectStalled() — one source for popup list + badge (D29)
   badge.ts           computeBadge() pure decision + permission-free apply
   config.ts          settings + guardrails (corrupted values are repaired)
+  diaglog.ts         diagnostic ring buffer — the black-box flight recorder (D47)
   i18n.ts            t() / applyTranslations() over browser.i18n
   storage.ts         persistence (storage.local)
   heartbeat.ts       tick + wake alarms
@@ -98,7 +112,7 @@ src/core/            pure, unit-tested (66 tests, no browser needed)
 src/entrypoints/
   background.ts      wiring: events → decisions → actions → persistence
   popup/             live status, needs-attention list, stats, pause toggle
-  options/           the four user settings (D24)
+  options/           the five user settings (D24, D45)
 public/_locales/      en + fr messages (D25; parity pinned by tests)
 test-rig/            deliberately misbehaving download server (zero deps)
 scripts/rig-smoke.mjs CI-checked rig smoke test
@@ -111,8 +125,8 @@ regular tick (D19).
 
 ## 8. Phase 2 additions
 
-- **Options page (D24)** — four controls only (enabled, stall threshold,
-  max attempts, experimental restart); everything else stays a code-level
+- **Options page (D24, D45)** — five controls (enabled, stall threshold,
+  max attempts, auto-restart, experimental restart); everything else stays a code-level
   decision. Inputs are clamped (15–900 s, 1–20 attempts) and mirrored by
   `getSettings()` guardrails, so a corrupted store can never make the
   watchdog hyperactive; settings written by v0.2.0 gain `maxAttempts` via

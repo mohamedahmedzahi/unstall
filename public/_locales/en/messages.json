@@ -101,6 +101,12 @@
   "optAttemptsHint": {
     "message": "Per no-progress window; the counter resets whenever bytes move again. Backoff grows from 30 s to 15 min between attempts."
   },
+  "optAutoRestartLabel": {
+    "message": "Restart downloads that can't resume"
+  },
+  "optAutoRestartHint": {
+    "message": "When a download fails with a network error and the browser cannot resume it, Unstall starts it over from scratch — like Chrome's own Retry button. Partial bytes are lost, but the download finishes."
+  },
   "optAdvanced": {
     "message": "Advanced"
   },
@@ -115,5 +121,20 @@
   },
   "optReset": {
     "message": "Reset defaults"
+  },
+  "diagTitle": {
+    "message": "Diagnostics"
+  },
+  "diagEmpty": {
+    "message": "Nothing logged yet."
+  },
+  "diagCopy": {
+    "message": "Copy diagnostics"
+  },
+  "diagCopied": {
+    "message": "Copied!"
+  },
+  "diagClear": {
+    "message": "Clear"
   }
 }

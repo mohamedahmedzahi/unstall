@@ -27,6 +27,13 @@ export interface DownloadItemView {
   filename?: string;
   /** Interrupt reason as reported by Chrome or Firefox ('' if none). */
   reason: string;
+  /**
+   * Browser-reported resumability (Chrome + Firefox expose `canResume`).
+   * undefined = the browser did not report it. When explicitly false on an
+   * interrupted download, `resume()` is guaranteed to fail (Chromium errors
+   * with "DownloadItem.canResume must be true") — only a restart can help.
+   */
+  canResume?: boolean;
 }
 
 /** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
@@ -38,10 +45,19 @@ export interface Settings {
   /** Ladder attempts per no-progress window (counter resets on progress). */
   maxAttempts: number;
   /**
-   * Ladder rung 3 (cancel + re-download from scratch). Off by default:
-   * it discards partial bytes, so it must never surprise anyone.
+   * Ladder rung 3 (cancel + re-download from scratch) for *stalled*
+   * downloads after gentler fixes fail. Off by default: it discards
+   * partial bytes, so it must never surprise anyone.
    */
   experimentalRestart: boolean;
+  /**
+   * Restart automatically when a download failed with a network-class
+   * error and the browser says it cannot be resumed (canResume=false, or
+   * every resume() attempt errored). On by default (D45): without it the
+   * watchdog structurally cannot finish its job — Chrome's own recovery
+   * for a non-resumable "Failed - Network error" is a fresh retry too.
+   */
+  autoRestart: boolean;
   /**
    * Debug knobs — undocumented, used by the test rig (test-rig/README.md)
    * to compress timers. Undefined means "use the constant".
@@ -71,6 +87,13 @@ export interface TrackedDownload {
   givenUp: boolean;
   /** Most invasive rung used on this download so far. */
   lastAction?: LadderAction;
+  /** Epoch ms of the last ladder action (kick-staleness rescue, D48). */
+  lastActionAt?: number;
+  /**
+   * true once a resume actually errored (e.g. Chromium's canResume
+   * refusal): further resume attempts are pointless — escalate (D45).
+   */
+  escalate?: boolean;
 }
 
 /** Circuit-breaker bookkeeping for one host. */
@@ -90,12 +113,22 @@ export interface WatchdogStats {
   actions: Record<LadderAction, number>;
 }
 
+/** Connectivity snapshot persisted with the state (R1 recovery sweep, D46). */
+export interface NetState {
+  /** Last connectivity the tick observed (navigator.onLine). */
+  online: boolean;
+  /** Epoch ms when the watchdog first saw the network go down (0 = online). */
+  offlineSince: number;
+}
+
 /** Root of everything the watchdog persists. */
 export interface WatchdogState {
   version: number;
   downloads: Record<string, TrackedDownload>;
   domains: Record<string, DomainCircuit>;
   stats: WatchdogStats;
+  /** Optional: state written by v0.3.2 has no net block — treated as online. */
+  net?: NetState;
   updatedAt: number;
 }
 
@@ -123,4 +156,27 @@ export interface StatusReport {
   needsAttention: number;
   stalled: StalledItem[];
   stats: WatchdogStats;
+}
+
+/** Diagnostic log levels (D47). */
+export type DiagLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** One diagnostic event — the extension's black-box flight recorder. */
+export interface DiagEntry {
+  /** Epoch ms. */
+  t: number;
+  level: DiagLevel;
+  /** Dotted event name, e.g. 'dl.act' or 'net.online'. */
+  event: string;
+  /** Small, PII-free context (ids, hosts, byte counts, error strings). */
+  data?: Record<string, unknown>;
+}
+
+/** Payload the background answers the popup's diagnostics request with. */
+export interface DiagReport {
+  version: string;
+  generatedAt: number;
+  entries: DiagEntry[];
+  /** Pre-rendered plain-text report (what "Copy diagnostics" copies). */
+  report: string;
 }

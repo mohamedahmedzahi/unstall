@@ -61,5 +61,17 @@ export const SETTINGS_KEY = 'unstall:settings';
 export const STATE_KEY = 'unstall:state';
 export const HEARTBEAT_KEY = 'unstall:heartbeat';
 
+/** Diagnostic ring-buffer key + capacity (D47). Entries are tiny and PII-free;
+ *  1000 ≈ 4–6 h of watchdog history at the ~1/min tick cadence. */
+export const DIAGLOG_KEY = 'unstall:diaglog';
+export const DIAGLOG_MAX_ENTRIES = 1000;
+
+/**
+ * A kick whose resume never materialized is considered wedged after this
+ * long — the watchdog then finishes it itself instead of ignoring the
+ * download as 'kick-in-flight' forever (D48).
+ */
+export const KICK_STALE_MS = 10 * 60 * 1000;
+
 /** Bump when the persisted state shape changes (see storage.ts loadState). */
 export const STATE_VERSION = 1;
