@@ -201,8 +201,13 @@ This session cleans both up.
 
 - [x] Clean-room validation of the vitest 5.1.2 bump (66/66 tests, tsc
       clean, audit clean, wxt prepare unaffected)
-- [x] PR #2: CI `npm ci` + cache, WORKLOG dedup (this change)
+- [x] PR #2: WORKLOG dedup + this session record (the automation's GitHub
+      App token lacks the separate `workflows` permission, so it cannot
+      commit `.github/workflows/*`; the CI file edit goes to the
+      maintainer below)
+- [ ] Maintainer: 2-line CI edit in `.github/workflows/ci.yml` —
+      `npm install` → `npm ci`, and `cache: npm` on setup-node; push
 - [ ] Maintainer: apply the vitest bump — `npm install -D vitest@^5.1.2`,
-      then commit `package.json` + `package-lock.json` and push (CI now
-      re-verifies the lockfile with `npm ci`)
-- [ ] Optional: delete the merged branches (`fix/ci-typecheck-node-types`)
+      then commit `package.json` + `package-lock.json` and push
+- [ ] Optional: delete the merged branches (`fix/ci-typecheck-node-types`,
+      `chore/ci-hardening` once PR #2 merges)
