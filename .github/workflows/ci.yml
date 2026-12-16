@@ -41,8 +41,6 @@ jobs:
         with:
           name: unstall-${{ github.sha }}
           path: .output/*.zip
-          include-hidden-files: true
-          if-no-files-found: error
           include-hidden-files: true # ← Fix: .output is a dot-dir, excluded by default in v4
           if-no-files-found: error # ← Guardrail: never fail silently again
           retention-days: 14
