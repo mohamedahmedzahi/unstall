@@ -178,61 +178,31 @@ bd24706; both the PR run and the post-merge main run are green.
       errors reproduced exactly; with the fix, tsc is clean, 66/66 tests
       pass, rig smoke passes, chromium + firefox zips build
 - [x] PR #1 merged (bd24706); CI green on both the PR run and main
-- [ ] Maintainer: regenerate + commit `package-lock.json` (still stale —
-      says 0.3.1, carries `extraneous` entries) via `npm install`, then
-      CI can switch from `npm install` to `npm ci`
+- [x] Maintainer: regenerate + commit `package-lock.json` (f68ee1c — now
+      0.3.2, carries `@types/node`, extraneous entries gone); a clean-room
+      `npm ci` confirms it is exactly in sync
 - [ ] Optional: delete the merged `fix/ci-typecheck-node-types` branch
 
-## Session 7 — 2026-12-16 — CI typecheck fix (post-v0.3.2)
+## Session 8 — 2026-12-16 — CI hardening + repo hygiene
 
-The v0.3.2 push (5e780d3) turned CI red: `Typecheck, test & build` failed
-at `tsc --noEmit` with 6 errors in `tests/i18n.test.ts` (TS2307 for
-`node:fs`/`node:path`, TS2580 for `process`, TS7006 for the untyped `e`
-callback). The file had always "passed" locally because vitest never
-typechecks and an incidental `@types/node` copy sat in the dev machine's
-`node_modules` — CI's clean `npm install` has no such copy, and the
-committed lockfile never contained it. Fixed via PR #1, squash-merged as
-bd24706; both the PR run and the post-merge main run are green.
+The lockfile regen morning left three identical "Session 7" blocks in this
+file (a flaky push, then the paste-in commands re-run twice), and `npm audit`
+reported 2 critical + 1 moderate findings in the dev toolchain (tinypool,
+@vitest/mocker — test-runner only, nothing ships in the extension zip).
+This session cleans both up.
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D36 | `@types/node ^22.20.8` added to devDependencies (PR #1) | `tests/i18n.test.ts` legitimately uses `node:fs`/`node:path`/`process`; Node types must be a declared dependency so `tsc` resolves them on any clean install. ^22 matches CI's `node-version: 22` and wxt's own `@types/node` range |
-| D37 | Sponsorship activation deferred: Stripe Connect needs a payout bank account the maintainer does not have yet | FUNDING.yml and the AMO Contributions URL stay in place but dormant; they activate automatically once Stripe Connect is completed — nothing to revert |
+| D38 | CI installs with `npm ci` instead of `npm install`, plus an npm cache on setup-node | The lockfile is now committed and in sync; `npm ci` refuses to run if package.json and the lockfile ever drift apart again, so another stale-lockfile failure cannot slip through CI silently. The cache cuts runner install time |
+| D39 | WORKLOG deduplicated — Session 7 kept exactly once | The log is the product's memory; one decision, one row. A triple-pasted block from a flaky morning would erode trust in it |
+| D40 | vitest 3.2.4 → ^5.1.2 (validated, maintainer push queued) | `npm audit`: tinypool ≤2.1.1 (2 critical: prototype-pollution → RCE gadgets) and @vitest/mocker ≤4.1.11 (moderate: path traversal) — dev-only exposure, fixed by vitest 5.1.2. Clean-room check: same 66/66 tests green, tsc clean, `npm audit` reports 0 findings |
 
-### Session 7 checklist
+### Session 8 checklist
 
-- [x] Clean-room reproduction (fresh clone, no parent node_modules): the 6
-      errors reproduced exactly; with the fix, tsc is clean, 66/66 tests
-      pass, rig smoke passes, chromium + firefox zips build
-- [x] PR #1 merged (bd24706); CI green on both the PR run and main
-- [ ] Maintainer: regenerate + commit `package-lock.json` (still stale —
-      says 0.3.1, carries `extraneous` entries) via `npm install`, then
-      CI can switch from `npm install` to `npm ci`
-- [ ] Optional: delete the merged `fix/ci-typecheck-node-types` branch
-
-## Session 7 — 2026-12-16 — CI typecheck fix (post-v0.3.2)
-
-The v0.3.2 push (5e780d3) turned CI red: `Typecheck, test & build` failed
-at `tsc --noEmit` with 6 errors in `tests/i18n.test.ts` (TS2307 for
-`node:fs`/`node:path`, TS2580 for `process`, TS7006 for the untyped `e`
-callback). The file had always "passed" locally because vitest never
-typechecks and an incidental `@types/node` copy sat in the dev machine's
-`node_modules` — CI's clean `npm install` has no such copy, and the
-committed lockfile never contained it. Fixed via PR #1, squash-merged as
-bd24706; both the PR run and the post-merge main run are green.
-
-| # | Decision | Why |
-| --- | --- | --- |
-| D36 | `@types/node ^22.20.8` added to devDependencies (PR #1) | `tests/i18n.test.ts` legitimately uses `node:fs`/`node:path`/`process`; Node types must be a declared dependency so `tsc` resolves them on any clean install. ^22 matches CI's `node-version: 22` and wxt's own `@types/node` range |
-| D37 | Sponsorship activation deferred: Stripe Connect needs a payout bank account the maintainer does not have yet | FUNDING.yml and the AMO Contributions URL stay in place but dormant; they activate automatically once Stripe Connect is completed — nothing to revert |
-
-### Session 7 checklist
-
-- [x] Clean-room reproduction (fresh clone, no parent node_modules): the 6
-      errors reproduced exactly; with the fix, tsc is clean, 66/66 tests
-      pass, rig smoke passes, chromium + firefox zips build
-- [x] PR #1 merged (bd24706); CI green on both the PR run and main
-- [ ] Maintainer: regenerate + commit `package-lock.json` (still stale —
-      says 0.3.1, carries `extraneous` entries) via `npm install`, then
-      CI can switch from `npm install` to `npm ci`
-- [ ] Optional: delete the merged `fix/ci-typecheck-node-types` branch
+- [x] Clean-room validation of the vitest 5.1.2 bump (66/66 tests, tsc
+      clean, audit clean, wxt prepare unaffected)
+- [x] PR #2: CI `npm ci` + cache, WORKLOG dedup (this change)
+- [ ] Maintainer: apply the vitest bump — `npm install -D vitest@^5.1.2`,
+      then commit `package.json` + `package-lock.json` and push (CI now
+      re-verifies the lockfile with `npm ci`)
+- [ ] Optional: delete the merged branches (`fix/ci-typecheck-node-types`)
