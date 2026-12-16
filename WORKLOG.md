@@ -155,3 +155,30 @@ gives Unstall its own identity.
 - [x] Build: manifest 6 icon sizes, addons-linter 0 errors (1 benign
       Firefox-for-Android warning, same as v0.3.1); 66 tests + rig pass
 - [ ] Maintainer: commit/tag v0.3.2, GitHub release, AMO new version upload
+
+## Session 7 — 2026-12-16 — CI typecheck fix (post-v0.3.2)
+
+The v0.3.2 push (5e780d3) turned CI red: `Typecheck, test & build` failed
+at `tsc --noEmit` with 6 errors in `tests/i18n.test.ts` (TS2307 for
+`node:fs`/`node:path`, TS2580 for `process`, TS7006 for the untyped `e`
+callback). The file had always "passed" locally because vitest never
+typechecks and an incidental `@types/node` copy sat in the dev machine's
+`node_modules` — CI's clean `npm install` has no such copy, and the
+committed lockfile never contained it. Fixed via PR #1, squash-merged as
+bd24706; both the PR run and the post-merge main run are green.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D36 | `@types/node ^22.20.8` added to devDependencies (PR #1) | `tests/i18n.test.ts` legitimately uses `node:fs`/`node:path`/`process`; Node types must be a declared dependency so `tsc` resolves them on any clean install. ^22 matches CI's `node-version: 22` and wxt's own `@types/node` range |
+| D37 | Sponsorship activation deferred: Stripe Connect needs a payout bank account the maintainer does not have yet | FUNDING.yml and the AMO Contributions URL stay in place but dormant; they activate automatically once Stripe Connect is completed — nothing to revert |
+
+### Session 7 checklist
+
+- [x] Clean-room reproduction (fresh clone, no parent node_modules): the 6
+      errors reproduced exactly; with the fix, tsc is clean, 66/66 tests
+      pass, rig smoke passes, chromium + firefox zips build
+- [x] PR #1 merged (bd24706); CI green on both the PR run and main
+- [ ] Maintainer: regenerate + commit `package-lock.json` (still stale —
+      says 0.3.1, carries `extraneous` entries) via `npm install`, then
+      CI can switch from `npm install` to `npm ci`
+- [ ] Optional: delete the merged `fix/ci-typecheck-node-types` branch
