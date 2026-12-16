@@ -41,6 +41,8 @@ function render(): void {
   if (attempts) attempts.value = String(settings.maxAttempts);
   const restart = el<HTMLInputElement>('opt-restart');
   if (restart) restart.checked = settings.experimentalRestart;
+  const autoRestart = el<HTMLInputElement>('opt-autorestart');
+  if (autoRestart) autoRestart.checked = settings.autoRestart;
 }
 
 async function persist(patch: Partial<Settings>): Promise<void> {
@@ -57,6 +59,10 @@ function wire(): void {
 
   el<HTMLInputElement>('opt-restart')?.addEventListener('change', (e) => {
     void persist({ experimentalRestart: (e.target as HTMLInputElement).checked });
+  });
+
+  el<HTMLInputElement>('opt-autorestart')?.addEventListener('change', (e) => {
+    void persist({ autoRestart: (e.target as HTMLInputElement).checked });
   });
 
   const stall = el<HTMLInputElement>('opt-stall');
