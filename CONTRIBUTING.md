@@ -11,7 +11,8 @@ npm install
 npm run dev
 ```
 
-Node 20.19+ required. `npm run compile` and `npm test` must pass; CI
+Node 22.12+ required (vitest 5 and wxt 0.21 both need Node 22). `npm run
+compile` and `npm test` must pass; CI
 typechecks, unit-tests, smoke-tests the rig and builds both Chromium and
 Firefox — keep all green.
 

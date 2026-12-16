@@ -189,14 +189,21 @@ The lockfile regen morning left three identical "Session 7" blocks in this
 file (a flaky push, then the paste-in commands re-run twice), and `npm audit`
 reported 2 critical + 1 moderate findings in the dev toolchain (tinypool,
 @vitest/mocker — test-runner only, nothing ships in the extension zip).
-This session cleans both up.
+This session cleans both up. The ci.yml hand-off then hit the D41 trap
+twice more: a double-written `cache: npm` invalidated the workflow
+(4af0cb4 → fixed by 8b2f277), and a double-paste of the new artifact
+keys did it again (3a0f5b2 → fixed by 4905d79 — which also exposed that
+upload-artifact v4 had been silently skipping the dot-dir `.output`).
+Main is green again, with the zips verified on the run page.
 
 | # | Decision | Why |
 | --- | --- | --- |
 | D38 | CI installs with `npm ci` instead of `npm install`, plus an npm cache on setup-node | The lockfile is now committed and in sync; `npm ci` refuses to run if package.json and the lockfile ever drift apart again, so another stale-lockfile failure cannot slip through CI silently. The cache cuts runner install time |
 | D39 | WORKLOG deduplicated — Session 7 kept exactly once | The log is the product's memory; one decision, one row. A triple-pasted block from a flaky morning would erode trust in it |
 | D40 | vitest 3.2.4 → ^5.1.2 (validated, maintainer push queued) | `npm audit`: tinypool ≤2.1.1 (2 critical: prototype-pollution → RCE gadgets) and @vitest/mocker ≤4.1.11 (moderate: path traversal) — dev-only exposure, fixed by vitest 5.1.2. Clean-room check: same 66/66 tests green, tsc clean, `npm audit` reports 0 findings |
-| D41 | Never blindly re-run pasted commands after a pull/merge | This morning it caused a triple-paste in WORKLOG, and this time a double-write of cache: npm invalidated the workflow |
+| D41 | Never blindly re-run pasted commands after a pull/merge | Three strikes in one morning: a triple-pasted WORKLOG block, a double-written `cache: npm` that invalidated the workflow (4af0cb4), and a double-paste of the artifact keys (3a0f5b2) |
+| D42 | CI uploads the zips with `include-hidden-files: true` + `if-no-files-found: error` | upload-artifact v4 skips dot-directories by default, so 8b2f277's green run silently shipped zero zips; the guardrail turns "no files matched" into a loud red failure — 4905d79's run uploaded a verified 749 KB artifact |
+| D43 | `engines.node` raised `>=20.19` → `>=22.12` (README/CONTRIBUTING aligned) | vitest 5 (D40) needs `^22.12.0 || ^24.0.0 || >=26.0.0` and wxt 0.21 needs `>=22`; the old floor advertised a Node 20 that can no longer run the toolchain — CI has been on Node 22 all along |
 
 ### Session 8 checklist
 
@@ -212,3 +219,10 @@ This session cleans both up.
       then commit `package.json` + `package-lock.json` and push
 - [x] Optional: delete the merged branches (`fix/ci-typecheck-node-types`,
       `chore/ci-hardening` once PR #2 merges)
+- [x] Incident trail closed on main: 4af0cb4 (invalid workflow, 0 jobs) →
+      8b2f277 (green, but artifacts silently skipped) → a3b152a (D41
+      recorded) → 3a0f5b2 (invalid again) → 4905d79 (green: every step
+      passes, 749 KB `unstall-<sha>` artifact confirmed on the run page)
+- [ ] Maintainer, optional: add an actionlint step to ci.yml — v1.7.12
+      verified in a sandbox to flag today's two duplicate-key bugs with
+      line-and-column messages while passing the current file clean
