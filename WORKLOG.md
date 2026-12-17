@@ -145,7 +145,7 @@ gives Unstall its own identity.
 | D32 | Custom icon: `public/icon/{16,32,48,64,96,128}.png` — teal-gradient rounded square with the white arc+download-arrow mark from the popup/options logo; simplified arrow-only glyph at 16/32px | WXT auto-discovers `public/icon/*.png` into `manifest.icons`; the full mark is illegible below 48px, small sizes get the arrow only. No letters in the icon (cross-locale, per Extension Workshop guidance) |
 | D33 | `browser_action.default_icon` mirrors `manifest.icons` (via `manifestVersion === 2 ? browser_action : action`) | Firefox falls back to manifest icons, but explicit is what AMO reviewers expect; the merged action also carries `default_popup` from WXT |
 | D34 | Screenshots re-shot in a Firefox dark window context (1280×800): popup over a file-index page, options as `moz-extension://` tab, French popup variant | Old set was a UI island on flat navy (the single biggest VLM critique); AMO recommends 1280×800 and clean UI shots |
-| D35 | `.github/FUNDING.yml` → `github: mohamedahmedzahi`; AMO Contributions URL to point at the GitHub Sponsors profile once set up | GitHub Sponsors supports Tunisia (payout to a local bank account); no PayPal or international card needed |
+| D35 | `.github/FUNDING.yml` → `github: mohamedahamedzahi`; AMO Contributions URL to point at the GitHub Sponsors profile once set up | GitHub Sponsors supports Tunisia (payout to a local bank account); no PayPal or international card needed |
 
 ### v0.3.2 checklist
 
@@ -256,7 +256,7 @@ ladder structurally could not do it.
 | # | Decision | Why |
 | --- | --- | --- |
 | D44 | `escalate` flag: a resume/kick that actually errored marks the download; the next decision goes to restart | Retrying a refused `resume()` is a dead loop; the error string is the ground truth that rung 1 is closed |
-| D45 | `autoRestart` setting (default ON): restart automatically when a network-class interrupt has `canResume === false` or `escalate`; replacement downloads inherit the spent attempts (loop bound = give-up + circuit breaker); `experimentalRestart` keeps its old meaning for merely-stalled items | Chrome's own recovery for a non-resumable "Failed — Network error" is the Retry button — a fresh download. Without a reachable restart rung the mission is structurally impossible; with inheritance, restart loops converge like every other retry |
+| D45 | `autoRestart` setting (default ON): restart automatically when a network-class interrupt has `canResume === false` or `escalate`; replacement downloads inherit the spent attempts (loop bound = give-up + circuit breaker); `experimentalRestart` keeps its old meaning for merely-stalled items | Chrome's own recovery for a non-resumable "Failed - Network error" is the Retry button — a fresh download. Without a reachable restart rung the mission is structurally impossible; with inheritance, restart loops converge like every other retry |
 | D46 | Recovery sweep on the offline → online transition: persisted `net {online, offlineSince}` state + `amnesty()` resets attempts/backoff/escalate/givenUp for everything that stalled or failed during the outage (never user-paused items), plus `online`/`offline` SW event listeners as a fast path (alarm tick remains the reliable path when the SW was dormant) | The failures accumulated during OUR outage were not the hosts' fault; punishing them with earned backoff after reconnect is the watchdog fighting yesterday's war. First tick after reconnect now acts immediately |
 | D47 | Diagnostic ring buffer (`unstall:diaglog`, 1000 entries, storage.local): SW starts, net transitions, sweeps, verdicts, ladder actions with verbatim API errors, delta translations; popup Diagnostics section with tail view + Copy report + Clear; entries never contain URLs or filenames (D16 extended to logs) | "It didn't do anything" was unanswerable in the field — the console of a dead SW is not evidence. Now the exact failing call, time and error (e.g. `DownloadItem.canResume must be true`) are on-device and copyable |
 | D48 | Kick hardening: `lastActionAt` + 10-min kick-staleness rescue (a wedged wePaused no longer freezes a download as 'kick-in-flight' forever); in-memory `ourPauses` set + an immediate saveState after a kick so the paused/unpaused deltas of OUR kick can never be misattributed to the user (or reset our own attempt counter) | Two latent races found while fixing D45: a lost unpause event wedged the watchdog permanently, and the D18 user-pause attribution had a load/save window that could mislabel our own kick |
@@ -441,3 +441,47 @@ before writing the classifier.
 - [ ] Maintainer: field drills per the plan — danger-hold test URL, blob:
       download, lid-close mid-download, public-Wi-Fi captive portal, plus
       the v0.3.5 offline/reconnect retest if not yet done
+
+## Session 13 — 2026-12-18 — v0.4.0: hardening, verification, UX (F14–F21)
+
+Milestone 3 of the fix plan (unstall-audit-and-fix-plan.md, Part B —
+committed as docs/failure-cause-audit.md this session). v0.3.5 made the
+watchdog remember; v0.3.6 made it wise; v0.4.0 makes it durable and
+legible: bookkeeping that survives verification (fingerprint, boot
+reconciliation), diagnostics that survive the worker (immediate flushes,
+the resume probe), and states a human can read at a glance (guidance
+hints, picker narration, private-window awareness, the stale-heartbeat
+warning).
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D68 | Composite fingerprint (F14): seedTrack records `fp {startedAt, totalBytes}` (host already on the record — no URL, D16); `fingerprintMatches` (absent fp or absent startTime fails open; host + startTime exact; totalBytes wildcard when either side is unknown/≤0); the seed loop, the forget protocol's probe and the sweep's probe all validate and re-seed on mismatch (`dl.fingerprint-reseed`) | The plan's invariant #1 — the docs' "ids are persistent across sessions" is a promise, not a proof; validation costs nothing and converts the assumption into a verified fact. Wildcards matter: a chunked download legitimately learns its size only after headers arrive — that must never read as a different download |
+| D69 | Storage hygiene + staleness warning (F15): info/warn/error diag entries flush immediately (in-flight chain — concurrent flushes share one promise, never interleaving read-merge-write cycles that would double-count; debug entries keep the 500 ms coalesce); saveState/writeHeartbeat are try/catch-guarded; `isHeartbeatStale` (5 missed regular ticks) surfaces in the popup as a warning line | The audit's Round1#4 residual was exactly the 500 ms window — entries logged within it vanished with a dying SW, and the important events were the point of the recorder. B3: a suspended-and-not-restarted SW leaves the heartbeat frozen while the user believes downloads are watched — silence must be visible |
+| D70 | The A8 field test kit (F16): `unstall:probe-resume` message — picks a target (`pickProbeTarget`: oldest tracked interrupted, else oldest interrupted), attempts a real `resume()`, logs and answers with the VERBATIM error string; popup "Probe resume" button renders it. Purely diagnostic: no attempt counting, no state mutation | The escalation tuning (D44/D45) rests on what resume() actually refuses on THIS browser/Chromium build; 436887350 and the enterprise-docs note change scope over time. One click replaces speculation with the ground-truth string, on-device |
+| D71 | Needs-user guidance (F17): every needs-user state (danger/scheme/policy) gains a one-line hint — what happened, what Unstall did, what you can do; in-grace heirs surface as `picker-pending` ("starting…") instead of a misleading "stalled" pill; the badge and the needsAttention count both exclude picker-pending (D29 preserved: the two views still share collectStalled, they just agree that narration is not attention) | A pill says WHAT, not WHAT TO DO — the audit's E-layer point was that "blocked" without a next step is a dead end for the user. And a deliberate wait (picker open) shown in red would teach people to distrust the badge |
+| D72 | Incognito/profile awareness (F18): `incognito` mapped in toView, a "private" pill on affected items, and a profile line from feature-detected `extension.isAllowedIncognitoAccess` (undefined stays undefined — never a guess) | E1/E2: a private-window download only exists while that window does, and is only watched at all if the extension is allowed there — both facts belong on screen, not in a footnote |
+| D73 | Boot reconciliation pass (F19): `planBootReconcile` (pure) walks persisted `wePaused` records, clears the flag, and returns the ids still paused in the browser — the boot tick resumes them immediately; the same pass asserts all four listeners are attached and re-attaches + `boot.listeners` diag if not | The SW boot is the one moment we KNOW a half-finished kick's resume was lost — D48's rescue would otherwise wait out the full 10 min. The listener assert is the free regression guard for the audit's Round1#3 class: registration is synchronous today, and a refactor that breaks it should fail loudly, not drop events |
+| D74 | Adoption freshness by failure time (F20): toView maps `endTime`; the 24 h adoption window anchors on `endedAt ?? startedAt` | C5: a 30-h marathon download that died an hour ago deserves the ladder; the old startedAt anchor read it as ancient history. startTime stays the backstop because endTime is unreported while a download is live |
+| D75 | Docs (F21): CHANGELOG.md created (per-fix, from v0.2.0 to v0.4.0); the 2026-12-17 audit committed as docs/failure-cause-audit.md with status notes; README + design.md updated for the v0.4.0 user-facing surface | The plan's closing item. The audit lived only in conversation artifacts — the repo is the product's memory (D39); a cause-to-fix coverage table that only exists off-repo cannot guide the next field log |
+
+### Session 13 checklist
+
+- [x] F14 — composite fingerprint: seed-time capture, matcher, validation at
+      all three probe sites (tick/sweep/reconcile), re-seed + diag
+- [x] F15 — immediate flush for info+ (chained, no double-count), guarded
+      writes, stale-heartbeat warning in the popup
+- [x] F16 — probe-resume bridge + popup button + verbatim error surfaced
+- [x] F17 — needs-user hints (EN/FR), picker-pending narration, badge/count
+      exclusion
+- [x] F18 — incognito mapping, private pill, profile line
+- [x] F19 — boot reconciliation (wedged kicks) + listener assertion
+- [x] F20 — endTime mapping + adoption anchored on failure time
+- [x] F21 — CHANGELOG.md, docs/failure-cause-audit.md, README, design.md
+- [x] 174 unit tests (was 139): fingerprint matrix, mismatch re-seed, boot
+      reconcile, immediate flush, probe targeting, picker-pending badge,
+      endTime adoption, incognito passthrough, stale heartbeat, guarded writes
+- [x] tsc clean, chromium + firefox builds green, version 0.4.0
+- [ ] Maintainer: field drills per the plan — the resume probe on a real
+      NETWORK_FAILED download, the popup walkthrough for each needs-user
+      state, an incognito-window download, plus any v0.3.5/v0.3.6 drills
+      not yet done (offline/reconnect, lid-close mid-download)
