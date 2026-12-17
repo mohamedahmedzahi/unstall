@@ -1,4 +1,5 @@
 import { applyTranslations, t } from '../../core/i18n';
+import { isHeartbeatStale } from '../../core/heartbeat';
 import { logger } from '../../core/log';
 import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../core/types';
 
@@ -8,6 +9,7 @@ const log = logger('popup');
  * Translate an attention-list pill. F7/F9/F12 (v0.3.6): "needs user"
  * items carry their specific reason — the reason IS the label, because
  * "what should I click" is the only useful message for them.
+ * F17 (v0.4.0): 'picker-pending' heirs carry their own informational pill.
  */
 function badgeLabel(item: StalledItem): string {
   if (item.status === 'needs-user') {
@@ -29,10 +31,34 @@ function badgeLabel(item: StalledItem): string {
       return t('badgeGaveUp');
     case 'paused-by-you':
       return t('badgePausedByYou');
+    case 'picker-pending':
+      return t('badgePickerPending');
     case 'stalled':
     default:
       return t('badgeStalled');
   }
+}
+
+/**
+ * F17 (v0.4.0): the one-line guidance under an attention item — what
+ * happened, what Unstall did about it, and what the user can do. Only the
+ * states where a human action actually changes the outcome get a hint.
+ */
+function hintFor(item: StalledItem): string | undefined {
+  if (item.status === 'needs-user') {
+    switch (item.reason) {
+      case 'danger':
+        return t('hintDanger');
+      case 'scheme':
+        return t('hintScheme');
+      case 'policy':
+        return t('hintPolicy');
+      default:
+        return undefined;
+    }
+  }
+  if (item.status === 'picker-pending') return t('hintPicker');
+  return undefined;
 }
 
 let report: StatusReport | null = null;
@@ -64,9 +90,15 @@ function render(): void {
   const dot = el('beat-dot');
   const text = el('status-text');
   const beat = report.heartbeat;
+  // F15 (v0.4.0): a silent heartbeat is a warning of its own — five missed
+  // ticks means the watchdog is wedged, not busy. Shown in place of the
+  // usual "watching" line so it cannot be missed.
+  const stale = beat !== null && beat.ok && isHeartbeatStale(beat);
   if (dot) {
     dot.classList.remove('ok', 'warn', 'bad', 'idle');
-    dot.classList.add(!report.enabled ? 'idle' : !beat ? 'warn' : beat.ok ? 'ok' : 'bad');
+    dot.classList.add(
+      !report.enabled ? 'idle' : !beat ? 'warn' : stale ? 'warn' : beat.ok ? 'ok' : 'bad',
+    );
   }
   if (text) {
     if (!report.enabled) {
@@ -77,6 +109,8 @@ function render(): void {
       text.textContent = t('statusTickFailed', String(beat.note ?? '?'));
     } else if (beat.note === 'offline') {
       text.textContent = t('statusOffline');
+    } else if (stale) {
+      text.textContent = t('statusStale');
     } else {
       const age = Math.max(0, Math.round((Date.now() - beat.at) / 1000));
       text.textContent = t('statusWatching', fmtAge(age));
@@ -94,6 +128,8 @@ function render(): void {
       section.hidden = false;
       for (const item of report.stalled) {
         const li = document.createElement('li');
+        const row = document.createElement('span');
+        row.className = 'row';
         const name = document.createElement('span');
         name.className = 'name';
         name.textContent = item.name;
@@ -101,9 +137,43 @@ function render(): void {
         const badge = document.createElement('span');
         badge.className = `badge ${item.status}`;
         badge.textContent = badgeLabel(item);
-        li.replaceChildren(name, badge);
+        row.replaceChildren(name, badge);
+        // F18 (v0.4.0): private-window downloads carry their own small pill
+        // — they only recover while that window (and the extension's
+        // permission for it) exist.
+        if (item.incognito) {
+          const incognito = document.createElement('span');
+          incognito.className = 'badge incognito';
+          incognito.textContent = t('badgeIncognito');
+          row.append(incognito);
+        }
+        li.append(row);
+        // F17 (v0.4.0): the one-line guidance for states where a human
+        // action changes the outcome (what happened / what Unstall did /
+        // what you can do).
+        const hint = hintFor(item);
+        if (hint) {
+          const hintEl = document.createElement('span');
+          hintEl.className = 'hint-line';
+          hintEl.textContent = hint;
+          li.append(hintEl);
+        }
         list.append(li);
       }
+    }
+  }
+
+  // F18 (v0.4.0): the profile context — whether private-window downloads
+  // are covered at all. Only shown when the browser answered the question.
+  const profile = el('profile');
+  if (profile) {
+    const allowed = report.profile?.incognitoAllowed;
+    if (allowed === undefined) {
+      profile.hidden = true;
+    } else {
+      profile.hidden = false;
+      profile.textContent = allowed ? t('profileIncognitoAllowed') : t('profileIncognitoOff');
+      profile.classList.toggle('off', !allowed);
     }
   }
 
@@ -218,6 +288,38 @@ document.getElementById('diag-clear')?.addEventListener('click', () => {
       renderDiag();
     } catch (err) {
       log.error('clear diagnostics failed', err);
+    }
+  })();
+});
+
+// --- F16 (v0.4.0): the resume probe — A8 field test kit ------------------
+
+/**
+ * One-shot diagnostic: ask the background to attempt a real resume() on a
+ * real interrupted download and show the VERBATIM result. The error string
+ * is the payload — it verifies, in the field, the exact scope of
+ * Chromium's resume restrictions, so escalation tuning stays fact-based.
+ */
+document.getElementById('diag-probe')?.addEventListener('click', () => {
+  void (async () => {
+    const resultEl = document.getElementById('diag-probe-result');
+    try {
+      const result = (await browser.runtime.sendMessage({
+        type: 'unstall:probe-resume',
+      })) as { ok?: boolean; id?: number; error?: string };
+      if (!resultEl) return;
+      if (result.error === 'no-interrupted-download') {
+        resultEl.textContent = t('diagProbeNoTarget');
+      } else if (result.ok) {
+        resultEl.textContent = `${t('diagProbeOk')} (#${result.id})`;
+      } else {
+        // The verbatim API error IS the diagnostic — shown as-is (it also
+        // lands in the diag log and the copyable report).
+        resultEl.textContent = `#${result.id}: ${result.error ?? '?'}`;
+      }
+    } catch (err) {
+      if (resultEl) resultEl.textContent = String(err);
+      log.error('probe failed', err);
     }
   })();
 });
