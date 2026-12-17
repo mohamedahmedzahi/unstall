@@ -18,16 +18,42 @@ manager: it does not queue, schedule, or accelerate anything.
 | `resume()` errors on non-resumable interrupts (Chromium: "DownloadItem.canResume must be true") | the ladder reads `canResume` and escalates to restart (D45) |
 | Firefox `browser.downloads.resume()` refuses `NETWORK_FAILED` while UI Retry works | Firefox ships restart-first (Phase 3) |
 | Chrome never auto-resumes after a network interruption (crbug 40298484, since 2009) | Unstall runs a recovery sweep on the offline → online transition (D46) |
+| A download can be held for a Safe Browsing decision (`danger`), tied to its renderer (blob:/data:), or refused by policy (403 on an extension-context restart, security blocks) | the watchdog classifies and steps aside — needs-user states in the badge/popup, never auto-accept, never a doomed restart (F7/F9/F12) |
+| Extension-initiated `download()` loses the page's cookies/Referer; the server may answer with 403 or an HTML login page | the restart rung alternates url/finalUrl and an HTML canary cancels error pages (F8) |
+| The machine sleeps; alarms do not fire while it does | clock-jump detection rebases stall windows — sleep is never mistaken for a stall (F11) |
+| A just-reconnected network takes seconds to actually work (DHCP/DNS, captive portals) | acts wait out a 2 s settle window after the transition or a wake (F10) |
 | alarms floor: 1 min on Firefox | detection latency budget is ~1–2 min |
 
 ## 3. Detection (Phase 1, implemented)
 
-Every heartbeat (1 min): `downloads.search({ state: 'in_progress' })` (plus
-`interrupted` items we already track), normalized into a cross-browser view
-(`src/core/sampler.ts`). No `bytesReceived` progress for `stallAfterSec`
-(default 90 s, user-configurable 15–900 since Phase 2) ⇒ stalled. Downloads
-the user paused are recorded as such and never touched (D17: any pause we
-did not flag as ours is treated as the user's).
+Every heartbeat (1 min): `downloads.search({ state: 'in_progress' })` plus
+`downloads.search({ state: 'interrupted' })` — tracked items, and (D50)
+untracked interrupted downloads that began within 24 h ("adoption": one
+that failed while its bookkeeping was missing — state race, SW-death gap,
+extension reload — must not be invisible to every recovery path forever).
+All normalized into a cross-browser view (`src/core/sampler.ts`). No
+`bytesReceived` progress for `stallAfterSec` (default 90 s,
+user-configurable 15–900 since Phase 2) ⇒ stalled. Downloads the user
+paused are recorded as such and never touched (D17: any pause we did not
+flag as ours is treated as the user's).
+
+Death is not sampled — it is delivered. The `downloads.onChanged`
+interrupted event decides and acts on the spot (D49, `interruptVerdict` +
+`applyVerdict` in `src/core/detector.ts` / background wiring): the same
+rails as the tick (budget, backoff, circuit breaker, D18, offline hold),
+zero tick latency. The heartbeat is the safety net for events the SW never
+saw, not the only actor. All state mutations — tick and event handlers
+alike — run through one serialized job queue (D51), so concurrent
+load→mutate→save cycles cannot clobber each other.
+
+Two time-domain guards ride on the same tick (v0.3.6): a **clock jump**
+(`now − lastTickAt` beyond the stall window) means the machine slept —
+stall windows are rebased so sleep is never read as a stall (F11); and a
+**reconnect settle** window (2 s) after the offline → online transition or
+a wake, during which acts hold — a freshly reconnected network is not yet
+a working one (F10). Interrupts arriving inside the window hold too, and
+unflagged pauses are logged but not attributed to the user (the browser
+itself may pause during a transition).
 
 ## 4. The resume ladder
 
@@ -36,14 +62,40 @@ did not flag as ours is treated as the user's).
 2. **kick** — `pause()` then `resume()`. Unsticks downloads stuck in an
    in-progress-but-dead state (the common case). Servers that honor `Range`
    continue from the same byte.
-3. **restart** — `cancel()` + re-download from the original URL. Used
-   automatically (D45) when the browser says the download cannot be resumed
-   (`canResume === false`, or a resume attempt actually errored — the
-   `escalate` flag) and the failure is network-class; that is exactly what
-   Chrome's own *Retry* button offers for "Failed — Network error". For
-   merely-stalled downloads it stays behind `experimentalRestart` from the
-   4th attempt on. A replacement download inherits the spent attempts of
-   the one it replaced, so restart loops converge to give-up + circuit.
+3. **restart** — `cancel()` + re-download. Used automatically (D45) when
+   the browser says the download cannot be resumed (`canResume === false`,
+   or a resume attempt actually errored — the `escalate` flag) and the
+   failure is network-class; that is exactly what Chrome's own *Retry*
+   button offers for "Failed — Network error". For merely-stalled
+   downloads it stays behind `experimentalRestart` from the 4th attempt
+   on. A replacement download inherits the spent attempts of the one it
+   replaced, so restart loops converge to give-up + circuit.
+
+   v0.3.6 shapes the rung (F8–F13):
+   - **URL ladder** — attempt N restarts from the original URL, attempt
+     N+1 from `finalUrl` (the redirect target the page context used).
+     The finalUrl rung exists only when it is present AND distinct: a
+     download interrupted before following any redirect reports
+     finalUrl === url, and alternating there would burn an identical
+     attempt.
+   - **HTML canary** — if a restart heir turns out to be an HTML document
+     while the original was not, the server answered our cookieless
+     extension-context request with a login/error page: cancel the heir,
+     advance once to the alternate URL rung, then hands-off. Bounded to
+     one canary recovery per chain.
+   - **scheme guard** — `blob:`/`data:`/`filesystem:` downloads are never
+     restarted (the SW cannot re-create a renderer-scoped URL); the rung
+     refuses before cancelling anything.
+   - **policy blocks** — a SERVER_FORBIDDEN on a restart heir (the
+     extension-context 403) gets one probe (the other rung) then
+     hands-off; browser security blocks (virus/blocked/failed check) are
+     hands-off immediately. Both surface as "needs user" with a reason.
+   - **heir grace** — a fresh heir is exempt from stall-kicks until its
+     first byte or 5 minutes (the Save-As picker case); a dismissed
+     picker (erased heir) forgets the chain cleanly.
+   - **danger gate** — none of this ever runs while Chrome is holding the
+     file for a Safe Browsing decision (`danger` not
+     safe/accepted/allowlisted): the user's click is the only fix.
 
 Between attempts: exponential backoff (30 s → 15 min cap), max `maxAttempts`
 attempts (default 8, user-configurable 1–20) per no-progress window. Any
@@ -57,7 +109,10 @@ on the host moves again).
 
 Interrupt classification: `NETWORK_*`, `SERVER_*`, `CRASH` and unknown
 reasons are recoverable (bounded attempts); `FILE_*` is fatal (browser's to
-surface); `USER_*` untouchable.
+surface); `USER_*` untouchable; and (F12) a `policy` class —
+SERVER_FORBIDDEN on a restart heir, or browser security blocks — gets a
+tiny capped budget (one probe for the 403, none for security blocks) and
+then hands off with a surfaced reason instead of burning the full budget.
 
 ## 5. State model
 
@@ -67,13 +122,23 @@ surface); `USER_*` untouchable.
 {
   version: 1,
   downloads: { [id]: { host, lastBytes, lastProgressAt, attempts, nextAttemptAt,
-                       pausedByUser, wePaused, givenUp, lastAction, lastActionAt, escalate } },
+                       pausedByUser, wePaused, givenUp, lastAction, lastActionAt, escalate,
+                       heir?: { seededAt, rung, wasHtml, canaryCount },   // F8/F13
+                       handsOff?: 'policy' | 'scheme' } },                // F9/F12
   domains:   { [host]: { count, until } },   // circuit breaker
   stats:     { recovered, givenUp, actions: { resume, kick, restart } },
-  net:       { online, offlineSince },       // R1 sweep state (optional, v0.3.3)
+  net:       { online, offlineSince, onlineSince? },   // R1 sweep + F10 settle
+  lastTickAt?,                                  // F11 clock-jump baseline
   updatedAt
 }
 ```
+
+All fields marked `?` are v0.3.6 additions and optional — old stores load
+unchanged (no STATE_VERSION bump).
+
+All mutations of this document (tick, onCreated/onErased, every onChanged
+branch) are serialized through one job queue (D51) — the whole-document
+load→mutate→save cycle must never interleave with itself.
 
 Host names only — full URLs and filenames are never persisted (D16). The
 ladder re-reads the live download item at action time to get the URL for a
@@ -92,7 +157,7 @@ to act.
 ## 7. Module map
 
 ```
-src/core/            pure, unit-tested (78 tests, no browser needed)
+src/core/            pure, unit-tested (139 tests, no browser needed)
   constants.ts       tunables — every value is a WORKLOG decision
   types.ts           domain types
   sampler.ts         search normalization, host extraction, interrupt classes

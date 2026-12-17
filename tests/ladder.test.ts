@@ -159,3 +159,75 @@ describe('performAction', () => {
     expect(res.error).toBe('url-unavailable');
   });
 });
+
+describe('performAction restart — F8/F9 (v0.3.6)', () => {
+  const itemWithFinal = () => item({ finalUrl: 'https://cdn.example/real.zip' });
+
+  it('alternates: even attempts restart from url, odd from a distinct finalUrl', async () => {
+    const calls: string[] = [];
+    const res1 = await performAction('restart', tracked(), itemWithFinal(), fakeApi({
+      search: async () => [itemWithFinal()],
+      download: async (o) => {
+        calls.push(o.url);
+        return 42;
+      },
+    }));
+    expect(res1.rung).toBe('url');
+    expect(calls).toEqual(['https://cdn.example/f.zip']);
+
+    const res2 = await performAction('restart', tracked({ attempts: 1 }), itemWithFinal(), fakeApi({
+      search: async () => [itemWithFinal()],
+      download: async (o) => {
+        calls.push(o.url);
+        return 43;
+      },
+    }));
+    expect(res2.rung).toBe('final');
+    expect(calls).toEqual(['https://cdn.example/f.zip', 'https://cdn.example/real.zip']);
+  });
+
+  it('skips the finalUrl rung when it is missing or identical — the DNS-failure case', async () => {
+    // Interrupted before following any redirect: finalUrl === url (Chrome)
+    // or empty. Retrying it as the "finalUrl" rung would burn an identical
+    // attempt (review round 2's guard).
+    for (const finalUrl of [undefined, 'https://cdn.example/f.zip']) {
+      const res = await performAction('restart', tracked({ attempts: 1 }), item(), fakeApi({
+        search: async () => [item({ finalUrl })],
+        download: async (o) => o.url.length, // truthy id
+      }));
+      expect(res.ok).toBe(true);
+      expect(res.rung).toBe('url');
+    }
+  });
+
+  it('reports the replaced download’s HTML-ness for the canary', async () => {
+    const res = await performAction('restart', tracked(), item(), fakeApi({
+      search: async () => [item({ mime: 'text/html', filename: 'page.html' })],
+      download: async () => 42,
+    }));
+    expect(res.wasHtml).toBe(true);
+
+    const res2 = await performAction('restart', tracked(), item(), fakeApi({
+      search: async () => [item({ mime: 'application/zip' })],
+      download: async () => 43,
+    }));
+    expect(res2.wasHtml).toBe(false);
+  });
+
+  it('never restarts an opaque-scheme download — and never cancels it either (F9)', async () => {
+    const calls: string[] = [];
+    const res = await performAction('restart', tracked(), item(), fakeApi({
+      search: async () => [item({ url: 'blob:https://example.com/uuid' })],
+      cancel: async () => {
+        calls.push('cancel');
+      },
+      download: async () => {
+        calls.push('download');
+        return 42;
+      },
+    }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('scheme-unsupported');
+    expect(calls).toEqual([]); // refusing must not destroy the download
+  });
+});

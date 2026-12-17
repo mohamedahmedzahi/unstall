@@ -17,26 +17,39 @@ import { getSettings, saveSettings } from '../core/config';
 import { backoffMs } from '../core/backoff';
 import { applyBadge, computeBadge } from '../core/badge';
 import { registerGiveUp, registerRecovery } from '../core/circuit';
-import { decide } from '../core/detector';
+import { decide, interruptVerdict } from '../core/detector';
+import type { LadderTrigger } from '../core/detector';
 import { buildDiagReport, clearDiagLog, diag, flushDiag } from '../core/diaglog';
 import { browserDownloads } from '../core/downloads-api';
 import { armTickAlarm, armWakeAlarm } from '../core/heartbeat';
 import { performAction } from '../core/ladder';
 import { logger } from '../core/log';
-import { classifyInterrupt, filterRelevant, toView } from '../core/sampler';
+import { classifyInterrupt, filterRelevant, isOpaqueScheme, looksLikeHtml, toView } from '../core/sampler';
 import {
   amnesty,
+  applyClockJump,
   markAttempt,
   markProgress,
-  pruneMissing,
+  reconcileMissing,
   seedTrack,
 } from '../core/state';
 import { collectStalled } from '../core/status';
 import { loadState, readHeartbeat, saveState, writeHeartbeat } from '../core/storage';
-import type { StatusReport, WatchdogState } from '../core/types';
+import type {
+  DownloadItemView,
+  LadderAction,
+  Settings,
+  StatusReport,
+  TrackedDownload,
+  WatchdogState,
+} from '../core/types';
 import {
+  clockJumpMs,
   MAX_ATTEMPTS,
+  OFFLINE_WAKE_MS,
   POLL_INTERVAL_MIN,
+  PRUNE_AFTER_MISS_TICKS,
+  RECONNECT_SETTLE_MS,
   TICK_ALARM_NAME,
   WAKE_ALARM_NAME,
 } from '../core/constants';
@@ -45,6 +58,21 @@ const log = logger('background');
 
 function trackedIdSet(state: WatchdogState): Set<number> {
   return new Set(Object.keys(state.downloads).map(Number));
+}
+
+/**
+ * Serialized state jobs (D51). The tick and every event handler run
+ * load→mutate→save cycles on the whole state object; letting them
+ * interleave means last-writer-wins on the save. The 2026-12-16 field log
+ * caught a boot tick, a net transition and an interrupt delta all firing
+ * within the same second — one promise chain, no interleaving, no lost
+ * writes. Jobs carry their own error handling; the queue never poisons.
+ */
+let stateQueue: Promise<unknown> = Promise.resolve();
+function enqueueStateJob(job: () => Promise<void>): Promise<void> {
+  const run = stateQueue.then(job, job);
+  stateQueue = run;
+  return run.catch(() => undefined);
 }
 
 export default defineBackground(() => {
@@ -63,8 +91,16 @@ export default defineBackground(() => {
    * count of the one it replaces, so a dead URL converges to give-up +
    * circuit breaker instead of restarting forever. Lost on SW death — then
    * only the circuit breaker bounds it, which is enough.
+   * F8 (v0.3.6): entries also carry which URL rung created the heir and
+   * whether the replaced download was HTML — the canary's context.
    */
-  const restartHeirs = new Map<number, { attempts: number; host: string }>();
+  const restartHeirs = new Map<
+    number,
+    { attempts: number; host: string; rung: 'url' | 'final'; wasHtml: boolean }
+  >();
+
+  /** F10 (v0.3.6): sleep helper for the in-tick reconnect settle window. */
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
   diag('info', 'sw.start', { version: browser.runtime.getManifest().version });
 
@@ -80,15 +116,15 @@ export default defineBackground(() => {
       } else {
         log.info(`updated to v${version}`);
       }
-      void tick('install');
+      void enqueueStateJob(() => tick('install'));
     })();
   });
 
   browser.runtime.onStartup.addListener(() => {
-    void armTickAlarm().then(() => tick('startup'));
+    void armTickAlarm().then(() => enqueueStateJob(() => tick('startup')));
   });
 
-  void armTickAlarm().then(() => tick('boot'));
+  void armTickAlarm().then(() => enqueueStateJob(() => tick('boot')));
 
   // R1 fast path (D46): if the SW happens to be alive when connectivity
   // flips, sweep immediately instead of waiting for the next alarm (≤1 min).
@@ -96,8 +132,8 @@ export default defineBackground(() => {
   // the next tick — the event is an optimization, never a dependency.
   try {
     const sw = self as unknown as { addEventListener(type: string, cb: () => void): void };
-    sw.addEventListener('online', () => void tick('net-online'));
-    sw.addEventListener('offline', () => void tick('net-offline'));
+    sw.addEventListener('online', () => void enqueueStateJob(() => tick('net-online')));
+    sw.addEventListener('offline', () => void enqueueStateJob(() => tick('net-offline')));
   } catch {
     // Runtimes without worker-scope online/offline events — polling covers it.
   }
@@ -106,51 +142,22 @@ export default defineBackground(() => {
 
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === TICK_ALARM_NAME || alarm.name === WAKE_ALARM_NAME) {
-      void tick(alarm.name === WAKE_ALARM_NAME ? 'wake' : 'alarm');
+      void enqueueStateJob(() =>
+        tick(alarm.name === WAKE_ALARM_NAME ? 'wake' : 'alarm'),
+      );
     }
   });
 
   browser.downloads.onCreated.addListener((item: any) => {
-    void (async () => {
-      try {
-        const view = toView(item);
-        if (view.state !== 'in_progress') return;
-        const state = await loadState();
-        if (!state.downloads[String(view.id)]) {
-          const tracked = seedTrack(state, view, Date.now());
-          // D45 restart inheritance: a replacement download starts with the
-          // attempts its predecessor already spent, so restart loops converge.
-          const heir = restartHeirs.get(view.id);
-          if (heir) {
-            tracked.attempts = heir.attempts;
-            tracked.host = heir.host;
-            restartHeirs.delete(view.id);
-            diag('info', 'dl.restarted-seeded', { id: view.id, inheritedAttempts: heir.attempts });
-          }
-        }
-        await saveState(state);
-      } catch (err) {
-        log.error('onCreated failed', err);
-      }
-    })();
+    void enqueueStateJob(() => seedIfNew(item));
   });
 
   browser.downloads.onChanged.addListener((delta: any) => {
-    void handleDelta(delta);
+    void enqueueStateJob(() => handleDelta(delta));
   });
 
   browser.downloads.onErased.addListener((id: number) => {
-    void (async () => {
-      try {
-        const state = await loadState();
-        if (state.downloads[String(id)]) {
-          delete state.downloads[String(id)];
-          await saveState(state);
-        }
-      } catch (err) {
-        log.error('onErased failed', err);
-      }
-    })();
+    void enqueueStateJob(() => eraseTracked(id));
   });
 
   // --- popup bridge --------------------------------------------------------
@@ -218,6 +225,7 @@ export default defineBackground(() => {
       if (online && !net.online) {
         sweeping = true;
         net.online = true;
+        net.onlineSince = now; // F10: the settle window anchors here
         diag('info', 'net.online', {
           wasOfflineMs: net.offlineSince ? now - net.offlineSince : 0,
         });
@@ -229,43 +237,173 @@ export default defineBackground(() => {
       }
       state.net = net;
 
-      // Sample: in-progress downloads plus interrupted ones we track.
-      const active = await api.search({ state: 'in_progress' });
-      const interrupted = await api.search({ state: 'interrupted' });
-      const relevant = filterRelevant(
-        [...active, ...interrupted],
-        trackedIdSet(state),
-      );
+      // Sample (F1, v0.3.5): ONE unfiltered snapshot. The 2026-12-17 log
+      // proved the state-filtered searches can under-report — a tracked
+      // interrupted download vanished from both queries while search({id})
+      // still found it seconds later. The snapshot that drives every
+      // decision is now a single complete query with explicit limit and
+      // order; all state classification happens client-side in
+      // filterRelevant.
+      const all = await api.search({ limit: 0, orderBy: ['-startTime'] });
+      const relevant = filterRelevant(all, trackedIdSet(state));
       const live = new Map(relevant.map((item) => [item.id, item]));
 
-      // Sync: start tracking anything new, forget anything gone.
-      for (const item of relevant) {
-        if (!state.downloads[String(item.id)]) seedTrack(state, item, now);
+      // F6: the decider for the next field log. Raw per-tick counts make a
+      // search under-report (ip+int < tracked) visible at a glance, and
+      // separate it from a state flicker or a lost erase event.
+      diag('debug', 'tick.sample', {
+        trigger,
+        all: all.length,
+        ip: all.filter((i) => i.state === 'in_progress').length,
+        int: all.filter((i) => i.state === 'interrupted').length,
+        done: all.filter((i) => i.state === 'complete').length,
+        tracked: Object.keys(state.downloads).length,
+        relevant: relevant.length,
+      });
+
+      // F11 (v0.3.6): clock jump (OS sleep / lid close). Alarms do not fire
+      // while the machine sleeps — the first wake tick sees the whole gap
+      // at once. Stall windows are rebased so sleep time is never mistaken
+      // for a stall (the short-lid-close hole: 120 s asleep > 90 s stall
+      // window → false kick on a healthy download), and the acts of this
+      // tick hold for the reconnect settle window below — a just-woken
+      // network is as hostile as a just-reconnected one. Threshold ≤ the
+      // stall window per the audit invariant; the sweep itself still runs
+      // (amnesty is exactly what post-sleep items need) — only its acting
+      // waits out the settle, replacing the plan's "skip the sweep once"
+      // with something that cannot strand the D46 recovery.
+      const jumpGapMs = applyClockJump(state, live, now, clockJumpMs(settings.stallAfterSec));
+      const clockJumped = jumpGapMs !== null;
+      if (clockJumped) {
+        diag('warn', 'clock.jump', { gapMs: jumpGapMs, note: 'stall windows rebased' });
       }
-      pruneMissing(state, new Set(live.keys()));
+
+      // Sync: start tracking anything new, forget anything gone. An
+      // interrupted newcomer is an ADOPTION (D50) — it failed while we
+      // weren't watching (state race, SW-death gap, reload) and deserves
+      // the same ladder as anything else.
+      for (const item of relevant) {
+        if (!state.downloads[String(item.id)]) {
+          const tracked = seedTrack(state, item, now);
+          if (item.state === 'interrupted') {
+            diag('info', 'dl.adopted', {
+              id: item.id,
+              host: tracked.host,
+              reason: item.reason || undefined,
+              canResume: item.canResume,
+            });
+          }
+        }
+      }
+      // F4 (v0.3.5): observe completions. The old state-filtered sample
+      // never included 'complete', so a tracked download that finished was
+      // silently pruned — no recovered stat, no log line. The onChanged
+      // fast path is the primary detector; this pass is the tick backstop
+      // that also credits the ladder's win.
+      for (const item of all) {
+        if (item.state !== 'complete') continue;
+        const tracked = state.downloads[String(item.id)];
+        if (tracked) creditCompletion(state, tracked, item);
+      }
+
+      // F2 (v0.3.5): the forget protocol — absent ids earn a miss tick;
+      // PRUNE_AFTER_MISS_TICKS consecutive misses plus a failed by-ID
+      // probe means gone. Probe hits rejoin this tick's relevant set, so
+      // the under-reporting the 2026-12-17 log caught can never strand a
+      // download again.
+      const reconcile = await reconcileMissing(
+        state,
+        new Set(live.keys()),
+        async (id) => {
+          const [item] = await api.search({ id });
+          return item;
+        },
+      );
+      for (const id of reconcile.forgotten) {
+        diag('warn', 'dl.forgot', {
+          id,
+          misses: PRUNE_AFTER_MISS_TICKS,
+          note: 'probe confirmed gone',
+        });
+      }
+      for (const item of reconcile.found) {
+        const tracked = state.downloads[String(item.id)];
+        if (item.state === 'complete' && tracked) {
+          creditCompletion(state, tracked, item);
+          continue;
+        }
+        if (
+          !live.has(item.id) &&
+          (item.state === 'in_progress' || item.state === 'interrupted')
+        ) {
+          relevant.push(item);
+          live.set(item.id, item);
+        }
+        diag('warn', 'dl.probe-found', {
+          id: item.id,
+          state: item.state,
+          note: 'snapshot missed it; by-ID probe found it',
+        });
+      }
 
       if (!settings.enabled) {
         await applyBadge(null);
         await finish(state, now, true, 'paused');
+        diag('debug', 'tick', { trigger, online, relevant: relevant.length, note: 'paused' });
         return;
       }
       if (!online) {
         // Offline hold (D12): no attempts, no counting, no clock burning.
-        await applyBadge(computeBadge(collectStalled(active, state, settings, now), true));
-        await finish(state, now, true, 'offline');
+        await applyBadge(computeBadge(collectStalled(relevant, state, settings, now), true));
+        await finish(state, now, true, 'offline-hold');
+        // F5 (v0.3.5): while offline with anything tracked, keep a ~30 s
+        // alarm chain running — net-online events do not wake a dormant
+        // worker, so this chain is what collapses the reconnect gap from
+        // "next regular tick (≤60 s)" to ~30 s. It stops itself once the
+        // last tracked download is gone.
+        if (Object.keys(state.downloads).length > 0) {
+          await armWakeAlarm(now + OFFLINE_WAKE_MS);
+        }
+        diag('debug', 'tick', { trigger, online, relevant: relevant.length, note: 'offline-hold' });
         return;
       }
 
       if (sweeping) {
-        // Recovery sweep (D46): the network is back. Whatever stalled or
-        // interrupted while WE were offline deserves a fresh ladder budget
-        // — the hosts were never given a fair chance. The decide loop below
-        // then acts immediately (stall windows matured during the outage).
-        diag('info', 'sweep.begin', { relevant: relevant.length });
+        // Recovery sweep (D46): the network is back. F3 (v0.3.5): the sweep
+        // no longer trusts the bulk snapshot for what to revive — it probes
+        // every tracked id by ID (the call that kept working in the
+        // 2026-12-17 log while the list query under-reported) and merges
+        // whatever it finds into this tick's relevant set before the
+        // amnesty pass. Whatever stalled or interrupted while WE were
+        // offline deserves a fresh ladder budget — the hosts were never
+        // given a fair chance. The decide loop below then acts immediately
+        // (stall windows matured during the outage).
+        for (const key of Object.keys(state.downloads)) {
+          const id = Number(key);
+          if (live.has(id)) continue;
+          const [item] = await api.search({ id });
+          if (!item) continue;
+          if (item.state === 'complete') {
+            const tracked = state.downloads[String(id)];
+            if (tracked) creditCompletion(state, tracked, item);
+            continue;
+          }
+          if (item.state !== 'in_progress' && item.state !== 'interrupted') continue;
+          relevant.push(item);
+          live.set(item.id, item);
+          diag('warn', 'sweep.probe-found', { id, state: item.state });
+        }
+        diag('info', 'sweep.begin', {
+          relevant: relevant.length,
+          tracked: Object.keys(state.downloads).length,
+        });
         for (const item of relevant) {
           const tracked = state.downloads[String(item.id)];
           if (!tracked || tracked.pausedByUser) continue; // D18 still rules
-          if (item.state === 'interrupted' && classifyInterrupt(item.reason) !== 'recoverable') {
+          if (
+            item.state === 'interrupted' &&
+            classifyInterrupt(item.reason, tracked.heir !== undefined) !== 'recoverable'
+          ) {
             continue;
           }
           amnesty(tracked);
@@ -279,10 +417,45 @@ export default defineBackground(() => {
         }
       }
 
+      // F10 (v0.3.6): the reconnect settle window. The first seconds after
+      // the network returns (or the machine wakes) are hostile — DHCP/DNS
+      // still settling, captive portals redirecting, half-open sockets
+      // dying. An act fired into that window re-interrupts with
+      // NETWORK_CHANGED and burns budget. We sleep the remainder (≤2 s,
+      // inside a live SW — well under any idle-kill budget) and this same
+      // tick then acts on a settled network. When the SW was dormant and
+      // the transition tick runs late, the window is long past and no
+      // sleep happens.
+      if (sweeping || clockJumped) {
+        const anchor = sweeping ? (net.onlineSince ?? now) : now;
+        const elapsed = now - anchor;
+        if (elapsed < RECONNECT_SETTLE_MS) {
+          const waitMs = RECONNECT_SETTLE_MS - elapsed;
+          diag('info', 'net.settle', { trigger, waitMs });
+          await sleep(waitMs);
+        }
+      }
+
       let earliestWake = Number.POSITIVE_INFINITY;
       for (const item of relevant) {
         const tracked = state.downloads[String(item.id)];
         if (!tracked) continue;
+
+        // F8 (v0.3.6): the HTML canary. A restart heir that turns out to be
+        // an HTML document, while the download it replaced was not one,
+        // means the server answered our extension-context request with a
+        // login/error page — the bytes being saved are not the file.
+        // Cancel, advance to the alternate URL rung (once), else hands-off.
+        if (
+          tracked.heir &&
+          !tracked.heir.wasHtml &&
+          looksLikeHtml(item) &&
+          item.state === 'in_progress'
+        ) {
+          await handleCanary(state, tracked, item, settings, now);
+          continue;
+        }
+
         const verdict = decide({ tracked, item, settings, domains: state.domains, now });
 
         switch (verdict.kind) {
@@ -324,53 +497,7 @@ export default defineBackground(() => {
             break;
 
           case 'act': {
-            // D48: guard the kick window — deltas arriving between our
-            // pause() and the state save must not be misattributed (D18).
-            if (verdict.action === 'kick') ourPauses.add(item.id);
-            const result = await performAction(verdict.action, tracked, item, api);
-            if (verdict.action === 'kick') ourPauses.delete(item.id);
-            markAttempt(
-              tracked,
-              verdict.action,
-              now + backoffMs(tracked.attempts + 1, settings.debugBackoffScheduleSec),
-              now,
-            );
-            state.stats.actions[verdict.action] += 1;
-            // D45: a resume that actually errored (Chromium: "DownloadItem
-            // .canResume must be true") is a dead end — mark it so the next
-            // decision escalates to restart instead of repeating it.
-            if (!result.ok && (verdict.action === 'resume' || verdict.action === 'kick')) {
-              tracked.escalate = true;
-            }
-            if (verdict.action === 'kick') {
-              // Persist wePaused before more deltas can race the save (D48).
-              await saveState(state);
-            }
-            if (verdict.action === 'restart' && result.newId !== undefined) {
-              // Inherit the spent attempts into the replacement (D45 loop bound).
-              restartHeirs.set(result.newId, {
-                attempts: tracked.attempts,
-                host: tracked.host,
-              });
-              delete state.downloads[String(item.id)]; // replaced by a fresh id
-              diag('info', 'dl.restarted', { id: item.id, newId: result.newId });
-            }
-            const max = settings.debugMaxAttempts ?? settings.maxAttempts ?? MAX_ATTEMPTS;
-            log.info(
-              `#${item.id}: ${verdict.trigger} → ${verdict.action} ` +
-                `(attempt ${tracked.attempts}/${max})` +
-                (result.ok ? '' : ` — failed: ${result.error}`),
-            );
-            diag(result.ok ? 'info' : 'warn', 'dl.act', {
-              id: item.id,
-              host: tracked.host,
-              action: verdict.action,
-              trigger: verdict.trigger,
-              attempt: tracked.attempts,
-              max,
-              ok: result.ok,
-              error: result.error?.slice(0, 300),
-            });
+            await applyVerdict(state, tracked, item, verdict.action, verdict.trigger, settings, now);
             break;
           }
 
@@ -390,17 +517,37 @@ export default defineBackground(() => {
             });
             break;
           }
+
+          case 'hands-off': {
+            // F9/F12 (v0.3.6): not a budget failure — Unstall structurally
+            // cannot fix this one (renderer-scoped URL / policy block).
+            // Same terminal semantics as give-up (no further attempts), but
+            // surfaced with its reason instead of counted as exhaustion.
+            tracked.givenUp = true;
+            tracked.handsOff = verdict.reason;
+            log.warn(`#${item.id}: hands-off (${verdict.reason}) — user action needed`);
+            diag('warn', 'dl.hands-off', {
+              id: item.id,
+              host: tracked.host,
+              reason: verdict.reason,
+              attempts: tracked.attempts,
+            });
+            break;
+          }
         }
       }
 
       // Toolbar badge (D26): one glance at the icon says whether anything
       // needs attention; red once at least one download was given up.
-      await applyBadge(computeBadge(collectStalled(active, state, settings, now), true));
+      // Interrupted downloads count too (D49) — dead is the loudest kind
+      // of "needs attention" there is.
+      const attention = collectStalled(relevant, state, settings, now);
+      await applyBadge(computeBadge(attention, true));
       diag('debug', 'tick', {
         trigger,
         online,
         relevant: relevant.length,
-        stalled: collectStalled(active, state, settings, now).length,
+        stalled: attention.length,
       });
       await finish(state, now, true);
 
@@ -431,6 +578,250 @@ export default defineBackground(() => {
     await flushDiag();
   }
 
+  /**
+   * Execute one ladder verdict and all of its bookkeeping — shared verbatim
+   * by the tick and the interrupt fast path (D49), so an event-driven
+   * attempt and a tick-driven attempt are indistinguishable in rails,
+   * stats and the diag log.
+   */
+  async function applyVerdict(
+    state: WatchdogState,
+    tracked: TrackedDownload,
+    item: DownloadItemView,
+    action: LadderAction,
+    trigger: LadderTrigger,
+    settings: Settings,
+    now: number,
+  ): Promise<void> {
+    // D48: guard the kick window — deltas arriving between our pause() and
+    // the state save must not be misattributed (D18).
+    if (action === 'kick') ourPauses.add(item.id);
+    const result = await performAction(action, tracked, item, api);
+    if (action === 'kick') ourPauses.delete(item.id);
+    markAttempt(
+      tracked,
+      action,
+      now + backoffMs(tracked.attempts + 1, settings.debugBackoffScheduleSec),
+      now,
+    );
+    state.stats.actions[action] += 1;
+    // D45: a resume that actually errored (Chromium: "DownloadItem.canResume
+    // must be true") is a dead end — mark it so the next decision escalates
+    // to restart instead of repeating it.
+    if (!result.ok && (action === 'resume' || action === 'kick')) {
+      tracked.escalate = true;
+    }
+    if (action === 'kick') {
+      // Persist wePaused before more deltas can race the save (D48).
+      await saveState(state);
+    }
+    if (action === 'restart' && result.newId !== undefined) {
+      // Inherit the spent attempts into the replacement (D45 loop bound),
+      // plus the F8 context: which URL rung this restart used and whether
+      // the replaced download was itself HTML — the canary compares the
+      // heir's mime against that when it arrives.
+      restartHeirs.set(result.newId, {
+        attempts: tracked.attempts,
+        host: tracked.host,
+        rung: result.rung ?? 'url',
+        wasHtml: result.wasHtml ?? false,
+      });
+      delete state.downloads[String(item.id)]; // replaced by a fresh id
+      diag('info', 'dl.restarted', {
+        id: item.id,
+        newId: result.newId,
+        rung: result.rung ?? 'url',
+      });
+    }
+    const max = settings.debugMaxAttempts ?? settings.maxAttempts ?? MAX_ATTEMPTS;
+    log.info(
+      `#${item.id}: ${trigger} → ${action} (attempt ${tracked.attempts}/${max})` +
+        (result.ok ? '' : ` — failed: ${result.error}`),
+    );
+    diag(result.ok ? 'info' : 'warn', 'dl.act', {
+      id: item.id,
+      host: tracked.host,
+      action,
+      trigger,
+      attempt: tracked.attempts,
+      max,
+      ok: result.ok,
+      error: result.error?.slice(0, 300),
+    });
+  }
+
+  /**
+   * F4 (v0.3.5): a tracked download that finished. Credits the recovery
+   * when the ladder acted for it (attempts spent, no progress observed
+   * since — the completion IS the proof the action worked), always logs,
+   * always cleans up. The old state-filtered sample never observed
+   * 'complete', so a finished download was silently pruned: no recovered
+   * stat, no log line.
+   */
+  function creditCompletion(
+    state: WatchdogState,
+    tracked: TrackedDownload,
+    item: DownloadItemView,
+  ): void {
+    const acted = tracked.attempts > 0 || tracked.lastAction !== undefined;
+    if (acted) {
+      state.stats.recovered += 1;
+      registerRecovery(state.domains, tracked.host);
+    }
+    diag('info', 'dl.complete', { id: item.id, host: tracked.host, credited: acted });
+    delete state.downloads[String(item.id)];
+  }
+
+  /**
+   * F8 (v0.3.6): the HTML canary tripped — a restart heir is turning into
+   * an HTML document while the download it replaced was not one. The server
+   * answered our extension-context request (no page cookies/Referer) with
+   * a login or error page; those bytes are not the file. Cancel the heir,
+   * then advance to the alternate URL rung exactly once per chain —
+   * bounded like every other recovery, never a loop. URLs are read from
+   * the live item, never persisted (D16).
+   */
+  async function handleCanary(
+    state: WatchdogState,
+    tracked: TrackedDownload,
+    item: DownloadItemView,
+    settings: Settings,
+    now: number,
+  ): Promise<void> {
+    const heir = tracked.heir;
+    diag('warn', 'dl.canary', {
+      id: item.id,
+      host: tracked.host,
+      mime: item.mime || undefined,
+      rung: heir?.rung,
+      canaryCount: heir?.canaryCount ?? 0,
+    });
+    // Stop saving an HTML page as the file.
+    try {
+      await api.cancel(item.id);
+    } catch (err) {
+      log.debug(`canary cancel failed for #${item.id}`, err);
+    }
+    delete state.downloads[String(item.id)];
+
+    // Bounded advance: one canary recovery per chain, and only while the
+    // restart rungs are enabled at all.
+    if (!heir || heir.canaryCount > 0) {
+      diag('warn', 'dl.canary-hands-off', { id: item.id, host: tracked.host, note: 'canary budget spent' });
+      return;
+    }
+    if (!(settings.autoRestart || settings.experimentalRestart)) {
+      diag('warn', 'dl.canary-hands-off', { id: item.id, host: tracked.host, note: 'restart disabled' });
+      return;
+    }
+    // The alternate rung: the other URL of the pair the ladder alternates,
+    // taken from the live item (url ↔ finalUrl; distinct and restartable).
+    let alternate: string | undefined;
+    if (heir.rung === 'url') {
+      alternate =
+        item.finalUrl && item.finalUrl !== item.url && !isOpaqueScheme(item.finalUrl)
+          ? item.finalUrl
+          : undefined;
+    } else {
+      alternate = isOpaqueScheme(item.url) ? undefined : item.url;
+    }
+    if (!alternate) {
+      diag('warn', 'dl.canary-hands-off', {
+        id: item.id,
+        host: tracked.host,
+        note: 'no distinct alternate URL',
+      });
+      return;
+    }
+    try {
+      const newId = await api.download({ url: alternate, filename: item.filename });
+      const seed: DownloadItemView = {
+        ...item,
+        id: newId,
+        state: 'in_progress',
+        paused: false,
+        bytesReceived: 0,
+      };
+      const fresh = seedTrack(state, seed, now);
+      fresh.attempts = tracked.attempts + 1; // the canary recovery spends one
+      fresh.host = tracked.host;
+      fresh.heir = {
+        seededAt: now,
+        rung: heir.rung === 'url' ? 'final' : 'url',
+        wasHtml: heir.wasHtml,
+        canaryCount: heir.canaryCount + 1,
+      };
+      state.stats.actions.restart += 1;
+      diag('info', 'dl.canary-restart', {
+        id: item.id,
+        newId,
+        rung: fresh.heir.rung,
+        inheritedAttempts: fresh.attempts,
+      });
+    } catch (err) {
+      diag('warn', 'dl.canary-hands-off', {
+        id: item.id,
+        host: tracked.host,
+        error: String(err).slice(0, 300),
+      });
+    }
+  }
+
+  /** onCreated body (D51): seed new in-progress downloads into the state. */
+  async function seedIfNew(item: any): Promise<void> {
+    try {
+      const view = toView(item);
+      if (view.state !== 'in_progress') return;
+      const state = await loadState();
+      if (!state.downloads[String(view.id)]) {
+        const tracked = seedTrack(state, view, Date.now());
+        // D45 restart inheritance: a replacement download starts with the
+        // attempts its predecessor already spent, so restart loops converge.
+        const heir = restartHeirs.get(view.id);
+        if (heir) {
+          tracked.attempts = heir.attempts;
+          tracked.host = heir.host;
+          // F13 (v0.3.6): the heir record — grace-window anchor (seededAt)
+          // and canary context (rung, wasHtml) — persisted so a later SW
+          // life still knows this download replaced one of ours.
+          tracked.heir = {
+            seededAt: Date.now(),
+            rung: heir.rung,
+            wasHtml: heir.wasHtml,
+            canaryCount: 0,
+          };
+          restartHeirs.delete(view.id);
+          diag('info', 'dl.restarted-seeded', {
+            id: view.id,
+            inheritedAttempts: heir.attempts,
+            rung: heir.rung,
+          });
+        }
+      }
+      await saveState(state);
+    } catch (err) {
+      log.error('onCreated failed', err);
+    }
+  }
+
+  /** onErased body (D51): the user removed a download — forget it, log it. */
+  async function eraseTracked(id: number): Promise<void> {
+    try {
+      const state = await loadState();
+      const tracked = state.downloads[String(id)];
+      if (tracked) {
+        delete state.downloads[String(id)];
+        await saveState(state);
+        // F13 (v0.3.6): an erased heir is a dismissed Save-As picker (or a
+        // user cleanup) — the chain ends cleanly, nothing stays wedged.
+        diag('info', 'dl.erased', { id, heir: tracked.heir ? true : undefined });
+      }
+      restartHeirs.delete(id);
+    } catch (err) {
+      log.error('onErased failed', err);
+    }
+  }
+
   // --- download event translation -------------------------------------------
 
   /**
@@ -447,6 +838,25 @@ export default defineBackground(() => {
       const id = String(delta.id);
       const numericId = Number(id);
 
+      // F6 (v0.3.5): every delta leaves a trace. The 09:01:30-class wakes
+      // stayed unexplained because property-only deltas fell through
+      // every branch silently — the next log must show which keys changed.
+      diag('debug', 'dl.delta', {
+        id: numericId,
+        keys: Object.keys(delta ?? {})
+          .filter((k) => k !== 'id')
+          .join(','),
+        state: delta.state?.current,
+        paused: delta.paused?.current,
+      });
+
+      // F7 (v0.3.6): danger transitions leave a trace — a Safe Browsing
+      // hold is attention-worthy, and the next field log must show when
+      // it started and when (if) the user resolved it.
+      if (delta.danger?.current) {
+        diag('info', 'dl.danger', { id: numericId, danger: delta.danger.current });
+      }
+
       if (delta.paused?.current === true) {
         if (ourPauses.has(numericId)) {
           diag('debug', 'dl.paused-ours', { id: numericId });
@@ -455,6 +865,20 @@ export default defineBackground(() => {
         const state = await loadState();
         const tracked = state.downloads[id];
         if (tracked && !tracked.wePaused) {
+          // F10 (v0.3.6): inside the reconnect settle window, an unflagged
+          // pause may be the browser reacting to the network transition
+          // (C7/D18 caution) rather than a human — log it, but do not lock
+          // the download away from us. Outside the window, the attribution
+          // rules are unchanged.
+          const net = state.net;
+          const inSettle =
+            net?.online === true &&
+            net.onlineSince !== undefined &&
+            Date.now() - net.onlineSince < RECONNECT_SETTLE_MS;
+          if (inSettle) {
+            diag('info', 'dl.paused-caution', { id: numericId, host: tracked.host });
+            return;
+          }
           tracked.pausedByUser = true;
           await saveState(state);
           log.debug(`#${id}: paused — treating as user action, hands off`);
@@ -502,8 +926,8 @@ export default defineBackground(() => {
         const [item] = await api.search({ id: delta.id });
         const state = await loadState();
         const tracked = state.downloads[id];
-        if (!tracked) return;
-        const cls = classifyInterrupt(item?.reason ?? '');
+        if (!tracked) return; // adoption (D50) picks it up on the next tick
+        const cls = classifyInterrupt(item?.reason ?? '', tracked.heir !== undefined);
         diag('info', 'dl.interrupted', {
           id: numericId,
           host: tracked.host,
@@ -514,6 +938,14 @@ export default defineBackground(() => {
         if (cls === 'user') {
           delete state.downloads[id];
           await saveState(state);
+          diag('info', 'dl.user-canceled', { id: numericId });
+          return;
+        }
+        if (cls === 'policy') {
+          // F12 (v0.3.6): policy blocks are surfaced, not fast-pathed — the
+          // tick's decide() applies the (tiny) policy budget and hands off
+          // with the reason; there is nothing time-critical to outrun here.
+          await saveState(state);
           return;
         }
         if (cls === 'recoverable') {
@@ -522,7 +954,75 @@ export default defineBackground(() => {
           // window, and clear any half-finished kick.
           tracked.lastProgressAt = Date.now();
           tracked.wePaused = false;
-          await saveState(state);
+
+          // D49 — the interrupt IS the trigger, not just a log line. The
+          // 2026-12-16 field log showed the gap this closes: Chrome flips a
+          // reconnecting download to interrupted ~11 s after the net.online
+          // sweep ran, and the next regular tick is up to a minute out.
+          // Act NOW, through the exact same rails the tick uses — decide()
+          // enforces budget, backoff, circuit breaker and D18;
+          // applyVerdict does the rest.
+          const online = navigator.onLine !== false;
+          if (!online) {
+            // Offline hold (D12): the net.online sweep and the ticks will
+            // act on it once connectivity is back — and the F5 alarm chain
+            // makes "back" visible within ~30 s instead of ≤60 s.
+            diag('info', 'interrupt-held-offline', { id: numericId, host: tracked.host });
+            await saveState(state);
+            await armWakeAlarm(Date.now() + OFFLINE_WAKE_MS);
+            return;
+          }
+          // F10 (v0.3.6): the transition window. Either the navigator
+          // reports online while our persisted net snapshot still says
+          // offline (the transition has not been observed — the sweep tick
+          // will see it), or the observed transition is younger than the
+          // settle window. Acting in either state is exactly what burns
+          // attempts on NETWORK_CHANGED seconds after a reconnect: hold,
+          // let the sweep tick act once settled (30 s wake chain at worst).
+          const believedOnline = state.net?.online !== false;
+          const settled =
+            state.net?.onlineSince === undefined ||
+            Date.now() - state.net.onlineSince >= RECONNECT_SETTLE_MS;
+          if (!believedOnline || !settled) {
+            diag('info', 'net.settle-hold', {
+              id: numericId,
+              host: tracked.host,
+              why: !believedOnline ? 'transition-unseen' : 'settle-window',
+            });
+            await saveState(state);
+            await armWakeAlarm(Date.now() + OFFLINE_WAKE_MS);
+            return;
+          }
+          if (!item) {
+            // The item vanished between the delta and the fresh read
+            // (erased mid-flight) — nothing to decide on.
+            await saveState(state);
+            return;
+          }
+          const settings = await getSettings();
+          const now = Date.now();
+          const verdict = interruptVerdict(
+            tracked,
+            item,
+            settings,
+            state.domains,
+            navigator.onLine !== false,
+            now,
+          );
+          if (verdict.kind === 'act') {
+            await applyVerdict(state, tracked, item, verdict.action, verdict.trigger, settings, now);
+            await saveState(state);
+            // If the next attempt is due before the regular tick, wake early.
+            if (
+              tracked.nextAttemptAt > now &&
+              tracked.nextAttemptAt < now + POLL_INTERVAL_MIN * 60_000
+            ) {
+              await armWakeAlarm(tracked.nextAttemptAt);
+            }
+          } else {
+            await saveState(state);
+          }
+          return;
         }
         // fatal: leave it — the next sample's verdict says "ignore", the
         // browser already surfaced the error to the user.
@@ -539,6 +1039,25 @@ export default defineBackground(() => {
           tracked.wePaused = false;
           await saveState(state);
           diag('info', 'dl.retry-took', { id: numericId, host: tracked.host });
+        }
+        return;
+      }
+
+      if (delta.mime?.current || delta.filename?.current) {
+        // F8 (v0.3.6): the canary's trigger. mime/filename land once response
+        // headers arrive; a restart heir that turns out to be HTML, while
+        // the download it replaced was not, is an error page being saved as
+        // the file — cancel and advance before the user gets a broken file.
+        const [item] = await api.search({ id: numericId });
+        if (item && item.state === 'in_progress' && looksLikeHtml(item)) {
+          const state = await loadState();
+          const tracked = state.downloads[id];
+          if (tracked?.heir && !tracked.heir.wasHtml) {
+            const settings = await getSettings();
+            await handleCanary(state, tracked, item, settings, Date.now());
+            await saveState(state);
+            return;
+          }
         }
       }
     } catch (err) {
@@ -558,11 +1077,23 @@ export default defineBackground(() => {
         return;
       }
       const state = await loadState();
-      const live = await api.search({ state: 'in_progress' });
-      await applyBadge(computeBadge(collectStalled(live, state, settings, Date.now()), true));
+      const { relevant } = await sampleRelevant(state);
+      await applyBadge(computeBadge(collectStalled(relevant, state, settings, Date.now()), true));
     } catch (err) {
       log.debug('badge refresh failed', err);
     }
+  }
+
+  /** One complete snapshot (F1, v0.3.5), classified client-side — what the
+   *  badge and the popup should both be looking at (D49: dead downloads count). */
+  async function sampleRelevant(
+    state: WatchdogState,
+  ): Promise<{ active: DownloadItemView[]; relevant: DownloadItemView[] }> {
+    const all = await api.search({ limit: 0, orderBy: ['-startTime'] });
+    return {
+      active: all.filter((item) => item.state === 'in_progress'),
+      relevant: filterRelevant(all, trackedIdSet(state)),
+    };
   }
 
   // --- status for the popup --------------------------------------------------
@@ -570,10 +1101,10 @@ export default defineBackground(() => {
   async function statusReport(): Promise<StatusReport> {
     const settings = await getSettings();
     const state = await loadState();
-    const live = await api.search({ state: 'in_progress' });
+    const { active, relevant } = await sampleRelevant(state);
     const now = Date.now();
 
-    const stalled = collectStalled(live, state, settings, now);
+    const stalled = collectStalled(relevant, state, settings, now);
     // Only the last few, so the popup stays calm.
     const shown = stalled.slice(0, 5);
 
@@ -581,7 +1112,7 @@ export default defineBackground(() => {
       version: browser.runtime.getManifest().version,
       enabled: settings.enabled,
       heartbeat: await readHeartbeat(),
-      watching: live.length,
+      watching: active.length,
       needsAttention: stalled.filter((s) => s.status !== 'paused-by-you').length,
       stalled: shown,
       stats: state.stats,

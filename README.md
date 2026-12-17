@@ -32,23 +32,47 @@ and the ladder climbs:
 2. **kick** — `pause()` + `resume()`, the fix for in-progress-but-dead
    downloads (the common case). Honors the server's `Range` support, so the
    download continues from the same byte, not from zero.
-3. **restart** — cancel + re-download from the original URL. Used when the
-   browser itself says the download cannot be resumed (a failed network
-   download whose server didn't allow `Range` requests — exactly what
-   Chrome's own *Retry* button does). Partial bytes are lost, so it can be
-   turned off with the *Restart downloads that can't resume* setting;
-   for merely *stalled* downloads it stays behind the opt-in
-   `experimentalRestart` setting.
+3. **restart** — cancel + re-download. Used when the browser itself says
+   the download cannot be resumed (a failed network download whose server
+   didn't allow `Range` requests — exactly what Chrome's own *Retry* button
+   does). Partial bytes are lost, so it can be turned off with the
+   *Restart downloads that can't resume* setting; for merely *stalled*
+   downloads it stays behind the opt-in `experimentalRestart` setting.
+   Restarts alternate between the original URL and the redirect target
+   (`finalUrl`) — an extension-initiated re-download carries the
+   extension's context, not the page's cookies, and one of the two URLs
+   usually still works where the other 403s. If the server answers a
+   restart with an HTML login/error page instead of the file, Unstall
+   cancels the broken replacement and tries the other URL once.
 
 Interrupted downloads with network-ish reasons (timeouts, disconnects,
-server errors) are auto-resumed too; file errors (disk full, access denied)
-are left for the browser to surface.
+server errors) are auto-resumed **the moment the browser reports the
+failure** — the interrupt event itself is the trigger (D49), not the next
+minute's heartbeat — and a download that failed before Unstall was
+watching it (or while its bookkeeping was lost) is adopted and retried if
+it began within the last 24 h. File errors (disk full, access denied) are
+left for the browser to surface.
 
 **When your connection drops and comes back**, Unstall notices the
 offline → online transition and immediately runs a recovery sweep: every
  download that stalled or failed while the network was down gets a fresh
  retry budget (the failure was the network's, not the server's) and the
- ladder acts right away instead of waiting out its backoff.
+ ladder acts right away instead of waiting out its backoff — after a
+ short 2-second settle wait, because a freshly reconnected network is
+ not yet a working one (DHCP/DNS still settling, captive portals). The
+ same patience applies after the machine wakes from sleep: time spent
+ asleep is never mistaken for a stall, so closing your laptop mid-download
+ doesn't get a healthy download kicked on reopen.
+
+**Some downloads are not Unstall's to fix**, and it says so instead of
+silently failing: a file Chrome is holding for a Safe Browsing decision
+("needs your OK" — the user's click is the only fix, and Unstall never
+auto-accepts a dangerous download), a `blob:`/`data:` download that is
+tied to the page that created it ("page-tied" — impossible to restart
+from outside the page), and policy refusals like a 403 on a re-download
+or a browser security block ("blocked" — capped at one alternate-URL
+probe, then handed back to you). Each shows as a red-badged item in the
+toolbar with a one-word reason in the popup.
 
 The toolbar icon carries a **badge** counting downloads that need attention
 — amber while we are working on them, red once anything was given up — so a
@@ -64,13 +88,21 @@ didn't do anything" becomes "exactly this failed, at this time".
 
 - **Never touches a download you paused yourself** — any pause we did not
   trigger ourselves is treated as the user's.
+- **Never auto-accepts a dangerous download** — Safe Browsing holds are
+  surfaced to you, not bypassed (and never kicked while held).
 - **Bounded retries**: 8 attempts per no-progress window (configurable,
   1–20), resetting whenever the download makes progress again. Backoff
   30 s → 15 min cap (~1 h 45 m of trying in the worst case). A replacement
   download inherits the attempts of the one it replaced, so restart loops
-  converge too.
+  converge too — and policy-class failures (403 on a re-download, security
+  blocks) stop after one probe, not eight attempts.
+- **A fresh restart gets a grace window** (first byte or 5 minutes): if
+  your browser asks where to save each file, a restarted download sitting
+  in the picker is left alone, and dismissing the picker ends the chain
+  cleanly.
 - **Offline hold**: while the network is down, no attempts and no counting —
-  then one immediate recovery sweep when it returns.
+  then one immediate recovery sweep when it returns (after a 2 s settle).
+  Sleep/wake: stall clocks are rebased so a nap is never read as a stall.
 - **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
   auto-retrying that host for 24 h.
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No
