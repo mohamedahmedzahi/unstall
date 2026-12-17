@@ -6,7 +6,7 @@ export type DownloadState = 'in_progress' | 'interrupted' | 'complete';
 export type LadderAction = 'resume' | 'kick' | 'restart';
 
 /** Class of an interrupt reason: how we may respond to it. */
-export type InterruptClass = 'recoverable' | 'fatal' | 'user';
+export type InterruptClass = 'recoverable' | 'fatal' | 'user' | 'policy';
 
 /**
  * Our normalized, cross-browser view of a browser DownloadItem.
@@ -34,6 +34,29 @@ export interface DownloadItemView {
    * with "DownloadItem.canResume must be true") — only a restart can help.
    */
   canResume?: boolean;
+  /**
+   * Chrome's Safe Browsing verdict on the file (DownloadDangerType:
+   * file/url/content/uncommon/host/unwanted/safe/accepted/…). undefined =
+   * not reported (Firefox). While the value is anything other than
+   * safe/accepted/allowlistedByPolicy the browser is holding the download
+   * for a USER decision — Unstall never acts and never auto-accepts (F7).
+   */
+  danger?: string;
+  /**
+   * The absolute URL this download is being made from, after all redirects
+   * (Chrome 54+). A download interrupted before following any redirect
+   * reports finalUrl identical to `url` (Chrome) or empty (defensive,
+   * Firefox) — the F8 URL ladder skips its finalUrl rung in that case.
+   */
+  finalUrl?: string;
+  /** The file's MIME type, known once response headers arrived (F8 canary). */
+  mime?: string;
+  /**
+   * Epoch ms of the download's startTime (browsers report an ISO string).
+   * Used to bound adoption (D50): we only pick up untracked interrupted
+   * downloads that began recently, never ancient history.
+   */
+  startedAt?: number;
 }
 
 /** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
@@ -66,6 +89,22 @@ export interface Settings {
   debugBackoffScheduleSec?: number[];
 }
 
+/** What the restart rung chose for a replacement download (F8, v0.3.6). */
+export interface HeirInfo {
+  /** Epoch ms the heir was seeded — the F13 grace window anchor. */
+  seededAt: number;
+  /** Which URL rung created it: the original URL or finalUrl. */
+  rung: 'url' | 'final';
+  /**
+   * true when the download we replaced was itself an HTML document — the
+   * F8 canary only fires when the ORIGINAL was not (an .html download that
+   * restarts as .html is not an error page).
+   */
+  wasHtml: boolean;
+  /** How many canary recoveries this chain already used (bounded to 1). */
+  canaryCount: number;
+}
+
 /** Per-download watchdog bookkeeping (persisted in storage.local). */
 export interface TrackedDownload {
   id: number;
@@ -94,6 +133,25 @@ export interface TrackedDownload {
    * refusal): further resume attempts are pointless — escalate (D45).
    */
   escalate?: boolean;
+  /**
+   * Consecutive ticks this id was absent from the snapshot (F2, v0.3.5).
+   * Forgetting requires PRUNE_AFTER_MISS_TICKS misses plus a failed by-ID
+   * probe — a single under-reporting search must never cause amnesia.
+   */
+  missTicks?: number;
+  /**
+   * Set while this download is a restart heir: it replaces a download we
+   * cancelled and re-downloaded (D45). Carries the F8 URL-ladder context
+   * (rung, original HTML-ness, canary budget) and anchors the F13 grace
+   * window. Cleared with the record itself (complete / erased / replaced).
+   */
+  heir?: HeirInfo;
+  /**
+   * Why this download was handed back to the user instead of being given
+   * up on budget: 'policy' (F12) or 'scheme' (F9). Set once, then the
+   * popup surfaces the reason; no further ladder attempts either way.
+   */
+  handsOff?: 'policy' | 'scheme';
 }
 
 /** Circuit-breaker bookkeeping for one host. */
@@ -119,6 +177,12 @@ export interface NetState {
   online: boolean;
   /** Epoch ms when the watchdog first saw the network go down (0 = online). */
   offlineSince: number;
+  /**
+   * Epoch ms of the offline → online transition we observed (F10, v0.3.6).
+   * The first ladder acts after a reconnect wait out RECONNECT_SETTLE_MS
+   * from this moment; absent/0 = long settled.
+   */
+  onlineSince?: number;
 }
 
 /** Root of everything the watchdog persists. */
@@ -129,6 +193,13 @@ export interface WatchdogState {
   stats: WatchdogStats;
   /** Optional: state written by v0.3.2 has no net block — treated as online. */
   net?: NetState;
+  /**
+   * Epoch ms of the last completed tick (F11, v0.3.6). A tick-to-tick gap
+   * beyond the clock-jump threshold means the machine slept — stall
+   * windows are rebased on wake so sleep time is never mistaken for a
+   * stall. Absent on first run (nothing to compare against).
+   */
+  lastTickAt?: number;
   updatedAt: number;
 }
 
@@ -144,7 +215,13 @@ export interface StalledItem {
   id: number;
   name: string;
   host: string;
-  status: 'stalled' | 'recovering' | 'given-up' | 'paused-by-you';
+  status: 'stalled' | 'recovering' | 'given-up' | 'paused-by-you' | 'needs-user';
+  /**
+   * When status is 'needs-user': why Unstall stepped aside — 'danger' (F7:
+   * Safe Browsing hold), 'scheme' (F9: blob/data download), 'policy' (F12:
+   * forbidden / security block). Rendered as the pill label + hint.
+   */
+  reason?: 'danger' | 'scheme' | 'policy';
 }
 
 /** Payload the background answers the popup with. */

@@ -61,6 +61,14 @@ export const SETTINGS_KEY = 'unstall:settings';
 export const STATE_KEY = 'unstall:state';
 export const HEARTBEAT_KEY = 'unstall:heartbeat';
 
+/**
+ * Adoption window (D50): an untracked interrupted download is only picked
+ * up if it began within this long. 24 h matches the product promise ("the
+ * file you left running overnight") without reaching into ancient history
+ * and surprising anyone with retries of long-dead downloads.
+ */
+export const ADOPT_STARTED_WITHIN_MS = 24 * 60 * 60 * 1000;
+
 /** Diagnostic ring-buffer key + capacity (D47). Entries are tiny and PII-free;
  *  1000 ≈ 4–6 h of watchdog history at the ~1/min tick cadence. */
 export const DIAGLOG_KEY = 'unstall:diaglog';
@@ -72,6 +80,79 @@ export const DIAGLOG_MAX_ENTRIES = 1000;
  * download as 'kick-in-flight' forever (D48).
  */
 export const KICK_STALE_MS = 10 * 60 * 1000;
+
+/**
+ * F2 (v0.3.5): a tracked id must be missing from this many consecutive
+ * ticks AND fail a by-ID probe before its bookkeeping is dropped. A single
+ * search miss must never cause amnesia — the 2026-12-17 log showed the
+ * list queries under-reporting while search({id}) still found the item
+ * seconds later.
+ */
+export const PRUNE_AFTER_MISS_TICKS = 3;
+
+/**
+ * F5 (v0.3.5): while offline with anything tracked, re-check connectivity
+ * on this cadence. Chrome's alarm floor is 30 s, and net-online events do
+ * not wake a dormant MV3 worker — so this alarm chain IS the reconnect
+ * detector, collapsing the recovery gap from "next regular tick (≤60 s)"
+ * to ~30 s. The chain stops itself once nothing is tracked.
+ */
+export const OFFLINE_WAKE_MS = 30_000;
+
+/**
+ * F10 (v0.3.6): after the offline → online transition (or a wake from
+ * sleep), the first ladder act waits this long. A freshly reconnected
+ * network is not a working network: DHCP/DNS/route state still settles,
+ * captive portals redirect, half-open sockets fail. An immediate resume()
+ * re-interrupts with NETWORK_CHANGED and burns budget for nothing — the
+ * 2026-12-16/17 field logs both show failures within seconds of the
+ * transition. ~2 s inside a live SW (the tick sleeps it out) is the
+ * observed settle time; the regular tick cadence covers the dormant case.
+ */
+export const RECONNECT_SETTLE_MS = 2_000;
+
+/**
+ * F11 (v0.3.6): the tick-to-tick gap above which we treat the clock as
+ * having jumped (OS sleep / lid close — alarms do not fire while the
+ * machine sleeps, so the first wake tick sees the whole gap at once).
+ *
+ * The invariant (audit review round 2): any gap large enough to FAKE a
+ * stall must be treated as a jump — CLOCK_JUMP_MS ≤ STALL_MS. At the
+ * default settings (90 s stall, 60 s tick) both formulas agree on 90 s.
+ * The floor keeps a normal alarm cadence (tick + scheduler jitter) from
+ * looking like a jump; when a user sets a stall window shorter than the
+ * tick cadence the floor wins — such a window could never be honored
+ * anyway, and treating every tick as a jump would disable stall
+ * detection entirely.
+ */
+export const CLOCK_JUMP_FLOOR_MS = POLL_INTERVAL_MIN * 60_000 + 15_000;
+
+/** F11 (v0.3.6): the clock-jump threshold for a given stall setting. */
+export function clockJumpMs(stallAfterSec: number): number {
+  return Math.max(stallAfterSec * 1000, CLOCK_JUMP_FLOOR_MS);
+}
+
+/**
+ * F13 (v0.3.6): a freshly restarted download is exempt from stall-kicks
+ * until its first progress byte or this long, whichever comes first. With
+ * the global "Ask where to save each file" setting, a restart heir sits at
+ * 0 B/s while the picker is open (E7) — kicking a picker-pending download
+ * cannot help, and a failed kick escalates into a cancel-then-re-picker
+ * loop. 5 min covers a distracted user without hiding a genuinely hung
+ * restart for long (the grace ends, then the normal 90 s window applies).
+ */
+export const HEIR_GRACE_MS = 5 * 60_000;
+
+/**
+ * F12 (v0.3.6): attempt cap for policy-classified interrupts that deserve
+ * a probe. A SERVER_FORBIDDEN on a restart heir means we re-downloaded
+ * without the page's cookies/Referer and the server refused — exactly one
+ * probe (the alternate URL rung) is worth trying before hands-off. Cap 2 =
+ * the two restart rungs (url, finalUrl); the first restart is attempt 1.
+ * Browser security blocks (virus / blocked / security-check) get cap 0 —
+ * see policyAttemptCap() in sampler.ts.
+ */
+export const POLICY_ATTEMPT_CAP = 2;
 
 /** Bump when the persisted state shape changes (see storage.ts loadState). */
 export const STATE_VERSION = 1;
