@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectStalled } from '../src/core/status';
+import { collectStalled, pickProbeTarget } from '../src/core/status';
 import type { DownloadItemView, Settings, WatchdogState } from '../src/core/types';
 import { emptyState, seedTrack } from '../src/core/state';
 
@@ -110,5 +110,92 @@ describe('collectStalled — F7/F9/F12 (v0.3.6): needs-user states', () => {
       t.lastProgressAt = NOW - 10 * SEC; // fresh → not stalled
     });
     expect(collectStalled([item({ danger: 'safe' })], state, settings(), NOW)).toHaveLength(0);
+  });
+});
+
+describe('collectStalled — F17/F18 (v0.4.0): picker-pending + incognito', () => {
+  it('an in-grace heir at 0 B/s is picker-pending, not a misleading "stalled"', () => {
+    // The decide() side exempts in-grace heirs from kicks (F13); the
+    // display side must not call the same state "stalled" — it is a
+    // restart waiting for its first byte or the Save-As picker.
+    const state = stateWith(item(), (t) => {
+      t.heir = { seededAt: NOW - 100 * SEC, rung: 'url', wasHtml: false, canaryCount: 0 };
+    });
+    const got = collectStalled([item()], state, settings(), NOW);
+    expect(got[0]).toMatchObject({ status: 'picker-pending' });
+    expect(got[0]!.reason).toBeUndefined();
+  });
+
+  it('an heir past its grace window falls back to the classic statuses', () => {
+    const state = stateWith(item(), (t) => {
+      t.heir = { seededAt: NOW - 6 * 60 * SEC, rung: 'url', wasHtml: false, canaryCount: 0 }; // HEIR_GRACE_MS = 5 min
+      t.attempts = 1;
+    });
+    const got = collectStalled([item()], state, settings(), NOW);
+    expect(got[0]).toMatchObject({ status: 'recovering' });
+  });
+
+  it('a download with bytes moving never appears — even an in-grace heir', () => {
+    const state = stateWith(item(), (t) => {
+      t.lastProgressAt = NOW - 10 * SEC; // fresh
+      t.heir = { seededAt: NOW - 100 * SEC, rung: 'url', wasHtml: false, canaryCount: 0 };
+    });
+    expect(collectStalled([item()], state, settings(), NOW)).toHaveLength(0);
+  });
+
+  it('attention items carry the private-window flag (F18)', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'NETWORK_FAILED' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const got = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_FAILED', incognito: true })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(got[0]).toMatchObject({ status: 'stalled', incognito: true });
+    // and a plain window download stays plain
+    const plain = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_FAILED', incognito: false })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(plain[0]!.incognito).toBeUndefined();
+  });
+});
+
+describe('pickProbeTarget (F16, v0.4.0) — the resume probe target', () => {
+  it('prefers the oldest tracked interrupted download', () => {
+    const state = emptyState();
+    seedTrack(state, item({ id: 7, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 1000 }), NOW);
+    seedTrack(state, item({ id: 8, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 5000 }), NOW);
+    const got = pickProbeTarget(
+      [
+        item({ id: 7, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 1000 }),
+        item({ id: 8, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 5000 }),
+        item({ id: 9, state: 'in_progress' }),
+      ],
+      state,
+    );
+    expect(got).toBe(8); // oldest startedAt first
+  });
+
+  it('falls back to any interrupted download when none is tracked', () => {
+    const state = emptyState();
+    const got = pickProbeTarget(
+      [
+        item({ id: 5, state: 'in_progress' }),
+        item({ id: 6, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 60_000 }),
+      ],
+      state,
+    );
+    expect(got).toBe(6);
+  });
+
+  it('returns undefined when nothing is interrupted', () => {
+    const state = emptyState();
+    expect(pickProbeTarget([item({ id: 5, state: 'in_progress' })], state)).toBeUndefined();
+    expect(pickProbeTarget([], state)).toBeUndefined();
   });
 });
