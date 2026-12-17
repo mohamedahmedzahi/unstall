@@ -285,3 +285,159 @@ values repair to ON).
       amnesty, diaglog ring + report, autoRestart guardrails
 - [x] tsc clean, chromium + firefox builds green
 - [ ] Maintainer: review + merge PR, tag v0.3.3, upload to AMO/CWS as planned
+
+## Session 10 — 2026-12-17 — v0.3.4 — the v0.3.3 field log: interrupt events were spectators
+
+The maintainer ran the same offline/reconnect test on v0.3.3 and shipped
+the diagnostics report (D47 proving its worth on its first day out).
+The log corrects Session 9's narrative: the watchdog never acted at all —
+`actions=0/0/0`, no kick, no resume, nothing. The exact timeline:
+
+```
+18:58:33  net.offline                (download still in_progress at 0 B/s)
+18:59:33  net.online  wasOfflineMs=60006
+18:59:33  sweep.begin relevant=1 → sweep.amnesty canResume=false
+          (still in_progress — Chrome hadn't given up yet)
+18:59:44  dl.interrupted canResume=true cls=recoverable reason=NETWORK_FAILED
+          ← the extension SAW the death — and only logged it
+19:00:33  tick relevant=0            (item gone from the tracked/relevant
+19:01:47  dl.interrupted again       set — silently: erased/canceled paths
+                                     had no diag entries at all)
+19:06:31  test 2: net.offline + dl.interrupted in the same second (944)
+19:07:33  net.online → sweep.begin relevant=0
+          ← an interrupted download invisible to the sweep forever
+```
+
+**The real reason, in one paragraph:** v0.3.3 treated the interrupt EVENT
+as a spectator and bet everything on the next tick's `decide()` acting on
+the interrupted item. That bet loses three ways in the field. (1) Chrome
+flipped the download to interrupted 11 s AFTER the reconnect sweep — the
+next regular tick was up to a minute out, and in the log the item left
+the tracked set before any tick could act on it. (2) The sweep's relevant
+set only contained what the tick searches returned at that one instant —
+an interrupted item with missing bookkeeping (state race, SW-death gap,
+user cleanup mid-test) was invisible to every recovery path, because
+untracked interrupted downloads were filtered out by design. (3) The
+`dl.interrupted` handler, the one place that saw the death the moment it
+happened with `canResume=true` on the item, reset two bookkeeping fields
+and returned — a log line where a rescue belonged.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D49 | The interrupt event IS the trigger: `interruptVerdict()` (pure, tested — offline hold, budget, backoff, circuit breaker, D18) decides on the spot, and `applyVerdict()` — the tick's act-case extracted verbatim — executes it. Event-driven and tick-driven attempts are now indistinguishable in rails, stats and the diag log; the tick becomes the safety net, not the only actor | The field log's fatal gap: 18:59:44 had `canResume=true cls=recoverable` — a resume at that moment was the rescue; the handler only logged it. Latency budget collapses from "next tick (≤60 s, if the item survives in the tracked set)" to "the event itself" |
+| D50 | Adoption: an untracked interrupted download is picked up (seeded + `dl.adopted` diag) if its reason is recoverable AND its `startTime` is within 24 h (ADOPT_STARTED_WITHIN_MS) | Test 2's `sweep.begin relevant=0` — a dead download with no bookkeeping was invisible forever. 24 h matches the product promise ("finish overnight") without resurrecting ancient history; user cancels and fatal reasons are classified out |
+| D51 | All state mutations (tick, onCreated, onErased, every delta branch) run through one serialized job queue (`enqueueStateJob`) | The log shows a boot tick, a net transition and an interrupt delta in the same second — concurrent load→mutate→save cycles on the whole state object are last-writer-wins. One promise chain, no lost writes, no interleaving |
+| D52 | Diagnostics cover every exit path: ticks log their `tick` entry even on the offline/paused early returns (they were invisible — 18:58:33 and 19:06:31 have no tick lines in the log); `dl.erased`, `dl.user-canceled`, `dl.adopted`, `interrupt-held-offline` are first-class events | The 19:00–19:02 window of the log was unexplainable because user cleanup and state changes were silent. Next field report must be answerable end-to-end |
+| D53 | Interrupted tracked downloads appear in the popup attention list and the toolbar badge immediately (status: stalled → recovering → given-up), with no stall-window wait; `collectStalled` treats dead as the loudest form of "needs attention" | The popup showed 0/0/0/0 while a download lay dead for minutes — the user literally could not see that the watchdog knew. Now the UI narrates the recovery as it happens |
+
+Also fixed in passing: `statusReport`/`refreshBadge` sampled only
+`in_progress` items, so even tracked interrupted downloads were absent
+from badge and popup (same blind spot, display side).
+
+### Session 10 checklist
+
+- [x] Field-log timeline forensics: every dead zone mapped to a line of code
+- [x] D49 — event-driven acting: `interruptVerdict` + shared `applyVerdict`,
+      wired into the `dl.interrupted` handler with the offline hold intact
+- [x] D50 — adoption: `startedAt` in the view, 24-h window, `dl.adopted` diag
+- [x] D51 — serialized state jobs across tick + all event handlers
+- [x] D52 — diag on every exit path + erased/user-canceled/adopted/held-offline
+- [x] D53 — interrupted items in popup + badge via `collectStalled`
+- [x] 94 unit tests (was 78): the exact 18:59:44 / 19:06:31 field-log moments
+      pinned as regression cases, adoption matrix, attention-list semantics
+- [x] tsc clean, chromium + firefox builds green
+- [ ] Maintainer: retest the offline/reconnect scenario on v0.3.4 — the
+      diag log should now show `dl.act`/`dl.adopted`/`dl.recovered` instead
+      of the silent 0/0/0
+
+## Session 11 — 2026-12-17 — v0.3.5: the amnesia chain
+
+Trigger: the maintainer's v0.3.4 field retest FAILED at 09:04:59 — the
+exact regression Session 10 was built to prevent. Timeline: a 3.5 GB
+download interrupted at 09:04:28 (NETWORK_FAILED, canResume=true), a
+net.online sweep ran at 09:04:33 with relevant=0 (blind), and by
+09:04:59 the download's bookkeeping was GONE — pruned by a single
+snapshot miss — while `search({id})` still found it at 09:04:28+11s.
+Root cause chain: the tick's two state-filtered searches under-reported
+at the worst moment (A1/A2), `pruneMissing` deleted on one miss (C1/C2),
+the sweep only looked at the (empty) filtered set (C3), completions were
+never observed (C4), no wake alarm was armed while holding offline (C6),
+and property-only deltas left no trace, so the 09:01:30 wake stayed
+unexplained (C10). Fix plan: F1–F6 (audit doc, unstall-audit-and-fix-plan.md)
+after cross-checking 15 externally-suggested causes against the docs and
+this codebase — 7 real-and-new, 2 already mitigated, 2 overstated, 2
+false, 1 not applicable (our listeners are synchronous).
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D54 | ONE unfiltered snapshot per cycle: `search({limit: 0, orderBy: ['-startTime']})`, all state classification client-side in `filterRelevant` (tick + popup path) | The state-filtered searches are the failure's root: a filtered query that under-reports hides exactly the item we need, and two queries double the race window. An unfiltered, explicitly-ordered query is the only observation that cannot lie by omission; `search({id})` remains the verified fallback |
+| D55 | Forgetting is a two-key protocol (`reconcileMissing`): a tracked id needs PRUNE_AFTER_MISS_TICKS=3 consecutive snapshot misses AND a failed by-ID probe before its bookkeeping is dropped; probe hits rejoin the same tick's relevant set | A single miss caused permanent amnesia at 09:04:59 while the probe provably still found the item. Cheap to be wrong the other way: one extra tick of memory for a truly-gone download |
+| D56 | The net.online sweep probes every tracked id by ID and merges findings into relevant before the amnesty pass (F3) | The 09:04:33 sweep saw relevant=0 and did nothing while a by-ID search worked. The sweep must trust the call that keeps working when the list query doesn't |
+| D57 | Completions are observed and credited: the snapshot's `complete` items reconcile against tracked ids (`dl.complete`, recovered stat, circuit recovery) | Old sample never included 'complete' — a finished download was silently pruned, no credit, no log. The ladder's win was invisible in stats |
+| D58 | Offline hold now arms a ~30 s wake-alarm chain while anything is tracked (tick hold + interrupt fast path) | net-online events do not wake a dormant MV3 worker; the reconnect gap was the full regular-tick period (≤60 s). 30 s is Chrome's alarm floor — and the chain stops itself when nothing is tracked |
+| D59 | Diagnostics now answer "what did the SW see": every delta logs id+changed keys (`dl.delta`), every tick logs raw snapshot counts (`tick.sample`) | The 09:01:30 wake stayed unexplained because property-only deltas fell through silently. The next field log must separate under-report (ip+int < tracked) from state flicker from a lost event — before v0.3.6 heuristics get built on guesses |
+
+Also in this session (code review of the external AI suggestions,
+folded into the v0.3.6 plan): finalUrl restart alternation must skip an
+empty or identical finalUrl; the sleep/wake clock clamp must use a
+threshold ≤ the stall window (90 s), not 2.5× the tick interval — any
+gap big enough to fake a stall must be treated as a jump.
+
+### Session 11 checklist
+
+- [x] F1 — single snapshot in tick() + sampleRelevant() (A1/A2/C8/C9)
+- [x] F2 — reconcileMissing forget protocol + dl.forgot/dl.probe-found (C1/C2/A4)
+- [x] F3 — sweep-by-ID probes before amnesty (C3/A5)
+- [x] F4 — completion observation + recovered credit (C4)
+- [x] F5 — offline wake-alarm chain (C6/B4)
+- [x] F6 — dl.delta trace + tick.sample counts (C10)
+- [x] 103 unit tests (was 94): forget-protocol matrix, full-snapshot
+      classification, updated state-sync regression
+- [x] tsc clean, chromium + firefox builds green, version 0.3.5
+- [ ] Maintainer: retest the offline/reconnect scenario on v0.3.5 — the
+      log should now show `tick.sample` with ip/int counts, `dl.act` on
+      the sweep or the interrupt fast path, and (if a search miss ever
+      happens) `dl.probe-found` rescuing it
+
+## Session 12 — 2026-12-17 — v0.3.6: the audited guards (F7–F13)
+
+Milestone 2 of the fix plan (unstall-audit-and-fix-plan.md, Part B).
+v0.3.5 made the watchdog remember; v0.3.6 makes it wise: it now knows
+which downloads it must NOT touch (Safe Browsing holds, renderer-scoped
+URLs, policy blocks), which URL a restart should try, when a restart is
+saving an error page instead of the file, and that a just-reconnected or
+just-woken network needs a moment before it is kicked. Every guard came
+out of the cross-checked AI Mode audit (7 real-and-new causes) plus the
+review round 2 addendum (finalUrl dedup, CLOCK_JUMP ≤ STALL invariant).
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D60 | Danger gate (F7): `danger` is mapped in toView; acts require danger ∈ {safe, accepted, allowlistedByPolicy}; danger-held items surface as needs-user (badge red + popup pill "needs your OK") and are never auto-accepted | Chrome holds danger-flagged downloads for a USER decision; our stall detector would eventually "fix" a held download by kicking it, and auto-acceptDanger is a security anti-pattern. allowlistedByPolicy is treated like accepted (an enterprise decision was made). Enum values verified against the chrome.downloads reference |
+| D61 | Restart URL ladder (F8): attempt N restarts from `url`, attempt N+1 from `finalUrl` — but the finalUrl rung exists only when `finalUrl && finalUrl !== url` (review round 2's guard, verbatim) | Extension-initiated downloads lose the page's cookies/Referer, so one rung 403s or returns HTML while the other works. A download interrupted before following any redirect reports finalUrl === url (Chrome) or empty — alternating there would burn an identical attempt |
+| D62 | HTML canary (F8): a restart heir that turns out `mime: text/html`/`.html` while the original was not HTML → cancel the heir, `dl.canary`, advance ONCE to the alternate URL rung, then hands-off; grace and canary context persist on the tracked record (`heir` block) | Those bytes are a login/error page, not the file. The one-shot bound (canaryCount) keeps the recovery from looping; URLs are read from the live item only, never persisted (D16) |
+| D63 | Scheme guard (F9): `blob:`/`data:`/`filesystem:` interrupted downloads are hands-off (reason surfaced: "page-tied"), and the restart rung refuses opaque URLs BEFORE cancelling | A renderer-scoped URL cannot be re-created by the SW's download() — restarts are structurally impossible; refusing before cancel() guarantees a routing mistake can never destroy a download we cannot replace |
+| D64 | Reconnect settle (F10): net.online sets `onlineSince`; the sweep tick sleeps out the remainder of RECONNECT_SETTLE_MS (2 s, in-SW) before acting; NETWORK_* interrupts in the window (or before the transition is observed) hold via `net.settle-hold` + the 30 s wake chain; unflagged `paused:true` deltas in the window log `dl.paused-caution` but do not set pausedByUser | The field logs show failures seconds after reconnect — DHCP/DNS/captive-portal settling makes instant acts burn budget on NETWORK_CHANGED. The pause caution is C7/D18: the browser itself may pause during a transition |
+| D65 | Clock-jump clamp (F11): `applyClockJump` — gap = now − lastTickAt > clockJumpMs(stallAfterSec) ⇒ log `clock.jump`, rebase lastProgressAt for no-progress items; a jump counts as unsettled for the settle gate. Threshold = max(stallMs, tick+jitter) — the invariant CLOCK_JUMP ≤ STALL, not 2.5× tick | The audit's short-lid-close hole: 120 s asleep > 90 s stall window → false kick on wake. Review round 2's own example defeats its 2.5× number; the invariant is the correct form. The floor keeps a normal 60 s cadence from looking like a jump; "skip the pending sweep once" was folded into the settle hold instead — skipping the sweep entirely would strand the D46 amnesty |
+| D66 | Policy class (F12): classifyInterrupt gains 'policy' — SERVER_FORBIDDEN on a restart heir, plus FILE_VIRUS_INFECTED / FILE_BLOCKED / FILE_SECURITY_CHECK_FAILED always. Forbidden heirs get POLICY_ATTEMPT_CAP=2 (the url+finalUrl rungs; one probe after the first 403); security blocks get 0 — hands-off immediately, surfaced as needs-user, no give-up stat, no circuit | Spending 8 attempts on a policy refusal is wrong (D2/A12); restarting a virus-blocked file is the wrong direction for a security tool. Enum verified against the docs (FILE_BLOCKED, not FILE_BLOCKED_BY_POLICY) |
+| D67 | Heir grace (F13): restart heirs are exempt from stall-kicks until first progress byte or HEIR_GRACE_MS (5 min); erased heirs (dismissed Save-As picker) forget cleanly including the in-memory restartHeirs entry | E7: with "Ask where to save each file" on, an heir sits at 0 B/s in the picker — a kick there cannot help and a failed kick escalates into cancel-then-re-picker loops. Badge turns red for needs-user (F7/F9/F12) — a user decision is as urgent as a give-up |
+
+Also: `heir` {seededAt, rung, wasHtml, canaryCount} + `handsOff` on
+TrackedDownload, `onlineSince` on net, `lastTickAt` on state — all
+optional, no STATE_VERSION bump (old stores load unchanged). Chrome enum
+values (danger/InterruptReason) verified live against the developer docs
+before writing the classifier.
+
+### Session 12 checklist
+
+- [x] F7 — danger gate: toView mapping, decide() gate, needs-user surfacing, dl.danger delta log
+- [x] F8 — finalUrl/mime mapping, restart URL ladder + dedup guard, HTML canary with one-shot advance
+- [x] F9 — scheme guard in decide() + belt-and-braces refusal in the restart rung
+- [x] F10 — settle sleep on the sweep tick, settle-hold on the interrupt fast path, pause-delta caution
+- [x] F11 — applyClockJump rebase + clock.jump log, threshold ≤ stall window
+- [x] F12 — policy class, probe caps, needs-user reason
+- [x] F13 — heir grace window, clean erase of heirs, popup reason pills (EN/FR)
+- [x] 139 unit tests (was 103): +36 for the seven guards
+- [x] tsc clean, chromium + firefox builds green, version 0.3.6
+- [ ] Maintainer: field drills per the plan — danger-hold test URL, blob:
+      download, lid-close mid-download, public-Wi-Fi captive portal, plus
+      the v0.3.5 offline/reconnect retest if not yet done
