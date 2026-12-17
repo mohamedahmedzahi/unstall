@@ -12,7 +12,9 @@ const RED = '#ef5350';
 /**
  * Pure badge decision (D26): count downloads that need attention (excluding
  * ones the user paused themselves), amber while we are still working on
- * them, red once at least one was given up. A paused watchdog shows nothing.
+ * them, red once at least one was given up — or needs a USER decision
+ * (F7/F9/F12, v0.3.6: danger hold, unrecoverable scheme, policy block);
+ * those are at least as urgent as a give-up. A paused watchdog shows nothing.
  */
 export function computeBadge(stalled: StalledItem[], enabled: boolean): BadgeState | null {
   if (!enabled) return null;
@@ -20,7 +22,10 @@ export function computeBadge(stalled: StalledItem[], enabled: boolean): BadgeSta
   if (attention.length === 0) return null;
   return {
     text: attention.length > 9 ? '9+' : String(attention.length),
-    color: attention.some((s) => s.status === 'given-up') ? 'red' : 'amber',
+    color:
+      attention.some((s) => s.status === 'given-up' || s.status === 'needs-user')
+        ? 'red'
+        : 'amber',
   };
 }
 

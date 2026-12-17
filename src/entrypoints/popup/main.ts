@@ -4,9 +4,25 @@ import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../cor
 
 const log = logger('popup');
 
-/** Translate an attention-list pill. */
-function badgeLabel(status: StalledItem['status']): string {
-  switch (status) {
+/**
+ * Translate an attention-list pill. F7/F9/F12 (v0.3.6): "needs user"
+ * items carry their specific reason — the reason IS the label, because
+ * "what should I click" is the only useful message for them.
+ */
+function badgeLabel(item: StalledItem): string {
+  if (item.status === 'needs-user') {
+    switch (item.reason) {
+      case 'danger':
+        return t('badgeDanger');
+      case 'scheme':
+        return t('badgeScheme');
+      case 'policy':
+        return t('badgePolicy');
+      default:
+        return t('badgeNeedsUser');
+    }
+  }
+  switch (item.status) {
     case 'recovering':
       return t('badgeRecovering');
     case 'given-up':
@@ -84,7 +100,7 @@ function render(): void {
         name.title = `${item.name} — ${item.host}`;
         const badge = document.createElement('span');
         badge.className = `badge ${item.status}`;
-        badge.textContent = badgeLabel(item.status);
+        badge.textContent = badgeLabel(item);
         li.replaceChildren(name, badge);
         list.append(li);
       }

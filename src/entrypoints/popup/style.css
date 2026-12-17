@@ -152,6 +152,12 @@ h1 {
   border-color: rgba(239, 83, 80, 0.4);
 }
 
+.badge.needs-user {
+  color: var(--red);
+  border-color: rgba(239, 83, 80, 0.4);
+  font-weight: 600;
+}
+
 .stats {
   margin-top: 12px;
   display: grid;

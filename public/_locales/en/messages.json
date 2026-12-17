@@ -50,6 +50,18 @@
   "badgePausedByYou": {
     "message": "paused by you"
   },
+  "badgeNeedsUser": {
+    "message": "action needed"
+  },
+  "badgeDanger": {
+    "message": "needs your OK"
+  },
+  "badgeScheme": {
+    "message": "page-tied"
+  },
+  "badgePolicy": {
+    "message": "blocked"
+  },
   "statActive": {
     "message": "active"
   },

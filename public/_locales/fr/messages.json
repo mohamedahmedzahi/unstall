@@ -14,7 +14,9 @@
   "statusWatching": {
     "message": "En surveillance — battement il y a $age$.",
     "placeholders": {
-      "age": { "content": "$1" }
+      "age": {
+        "content": "$1"
+      }
     }
   },
   "statusWaitingFirst": {
@@ -23,7 +25,9 @@
   "statusTickFailed": {
     "message": "Échec du dernier cycle ($why$).",
     "placeholders": {
-      "why": { "content": "$1" }
+      "why": {
+        "content": "$1"
+      }
     }
   },
   "statusOffline": {
@@ -49,6 +53,18 @@
   },
   "badgePausedByYou": {
     "message": "en pause (vous)"
+  },
+  "badgeNeedsUser": {
+    "message": "action requise"
+  },
+  "badgeDanger": {
+    "message": "à valider"
+  },
+  "badgeScheme": {
+    "message": "lié à la page"
+  },
+  "badgePolicy": {
+    "message": "bloqué"
   },
   "statActive": {
     "message": "actifs"
