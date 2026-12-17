@@ -25,6 +25,9 @@ export function toView(raw: any): DownloadItemView {
   // Browsers report startTime as an ISO string (Chrome) or Date-able value
   // (Firefox); keep undefined when absent or unparseable.
   const startedAt = raw.startTime ? new Date(raw.startTime).getTime() : undefined;
+  // F20 (v0.4.0): endTime is set once a download completes or fails — the
+  // moment that anchors the adoption window. Absent while still live.
+  const endedAt = raw.endTime ? new Date(raw.endTime).getTime() : undefined;
   return {
     id: raw.id,
     state: raw.state,
@@ -46,7 +49,11 @@ export function toView(raw: any): DownloadItemView {
     // report them (Firefox finalUrl) or before headers arrive (mime).
     finalUrl: typeof raw.finalUrl === 'string' ? raw.finalUrl : undefined,
     mime: typeof raw.mime === 'string' ? raw.mime : undefined,
+    // F18 (v0.4.0): private-window download flag (Chrome reports it;
+    // Firefox may not). undefined = not reported, never a guess.
+    incognito: typeof raw.incognito === 'boolean' ? raw.incognito : undefined,
     startedAt: Number.isFinite(startedAt) ? startedAt : undefined,
+    endedAt: Number.isFinite(endedAt) ? endedAt : undefined,
   };
 }
 
@@ -57,8 +64,11 @@ export function toView(raw: any): DownloadItemView {
  * 2026-12-16 field log showed a download interrupted while its bookkeeping
  * was missing (state race, SW-death gap, extension reload) is invisible to
  * every recovery path forever. We adopt an untracked interrupted download
- * only when its reason is recoverable AND it began within the adoption
- * window — old failures stay untouched, user cancels are classified out.
+ * only when its reason is recoverable AND it FAILED within the adoption
+ * window (F20: endTime when the browser reports it, startTime as the
+ * backstop — a 30-h marathon download that failed an hour ago is adoptable;
+ * one that failed 25 h ago stays untouched), and user cancels are
+ * classified out.
  */
 export function filterRelevant(
   items: DownloadItemView[],
@@ -70,7 +80,8 @@ export function filterRelevant(
     if (item.state !== 'interrupted') return false;
     if (trackedIds.has(item.id)) return true;
     if (classifyInterrupt(item.reason) !== 'recoverable') return false;
-    return item.startedAt !== undefined && now - item.startedAt <= ADOPT_STARTED_WITHIN_MS;
+    const failedAt = item.endedAt ?? item.startedAt;
+    return failedAt !== undefined && now - failedAt <= ADOPT_STARTED_WITHIN_MS;
   });
 }
 

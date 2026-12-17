@@ -15,10 +15,17 @@ const RED = '#ef5350';
  * them, red once at least one was given up — or needs a USER decision
  * (F7/F9/F12, v0.3.6: danger hold, unrecoverable scheme, policy block);
  * those are at least as urgent as a give-up. A paused watchdog shows nothing.
+ *
+ * F17 (v0.4.0): 'picker-pending' heirs (a restart waiting for its first
+ * byte or the Save-As picker) are INFORMATIONAL — they are deliberately
+ * being waited on, so they do not light the badge; the popup still lists
+ * them so the state is narrated.
  */
 export function computeBadge(stalled: StalledItem[], enabled: boolean): BadgeState | null {
   if (!enabled) return null;
-  const attention = stalled.filter((s) => s.status !== 'paused-by-you');
+  const attention = stalled.filter(
+    (s) => s.status !== 'paused-by-you' && s.status !== 'picker-pending',
+  );
   if (attention.length === 0) return null;
   return {
     text: attention.length > 9 ? '9+' : String(attention.length),

@@ -25,6 +25,9 @@ const console = logger('diaglog');
 let buffer: DiagEntry[] | null = null;
 /** Coalesced flush timer — bursts of events share one storage write. */
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+/** In-flight flush chain (F15): concurrent flushes must never interleave
+ *  their read-merge-write cycles or the store would double-count. */
+let flushing: Promise<void> | null = null;
 
 function entries(): DiagEntry[] {
   if (buffer === null) buffer = [];
@@ -56,7 +59,16 @@ export function diag(level: DiagLevel, event: string, data?: Record<string, unkn
     if (entries().length > DIAGLOG_MAX_ENTRIES * 2) {
       buffer = cap(entries());
     }
-    scheduleFlush();
+    // F15 (v0.4.0): debug entries ride the 500 ms coalesce, but anything
+    // info and above — every verdict, action, sweep and error — persists
+    // NOW. The audit's Round1#4 residual was exactly this window: entries
+    // logged within 500 ms of an SW death vanished with the worker; the
+    // important ones were the reason we built the recorder at all.
+    if (level === 'debug') {
+      scheduleFlush();
+    } else {
+      void flushDiag();
+    }
   } catch (err) {
     console.debug('diag entry dropped', err);
   }
@@ -70,10 +82,22 @@ function scheduleFlush(): void {
   }, 500);
 }
 
-/** Persist the buffer now (called at tick exit; also by the flush timer). */
+/** Persist the buffer now (called at tick exit; by the flush timer; and,
+ *  since F15, immediately for info+ entries). Serialized through an
+ *  in-flight chain: a second caller gets the SAME promise instead of
+ *  starting a parallel read-merge-write cycle (which would double-count). */
 export async function flushDiag(): Promise<void> {
+  if (flushing) return flushing;
+  flushing = doFlush().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+async function doFlush(): Promise<void> {
   try {
     if (buffer === null) return; // nothing logged this SW life yet
+    if (buffer.length === 0) return; // already durable
     // Merge: the store may hold entries from previous SW lives.
     const stored = await readStore();
     const merged = cap([...stored, ...buffer]);
