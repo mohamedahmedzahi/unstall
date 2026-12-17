@@ -154,5 +154,13 @@ export const HEIR_GRACE_MS = 5 * 60_000;
  */
 export const POLICY_ATTEMPT_CAP = 2;
 
+/**
+ * F15 (v0.4.0): the popup calls the heartbeat stale after this long without
+ * a tick — 5 missed regular ticks at the 1 min cadence means the watchdog
+ * is wedged or the SW cannot restart (B3), not merely busy. The warning is
+ * display-only; the alarms remain the actual driver.
+ */
+export const STALE_HEARTBEAT_MS = 5 * POLL_INTERVAL_MIN * 60_000;
+
 /** Bump when the persisted state shape changes (see storage.ts loadState). */
 export const STATE_VERSION = 1;
