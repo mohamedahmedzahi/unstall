@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { decide } from '../src/core/detector';
+import { decide, interruptVerdict } from '../src/core/detector';
+import { HEIR_GRACE_MS } from '../src/core/constants';
 import type {
   DownloadItemView,
   Settings,
   TrackedDownload,
   WatchdogStats,
 } from '../src/core/types';
-import { emptyState, markAttempt, markProgress, pruneMissing, seedTrack, amnesty } from '../src/core/state';
+import { emptyState, markAttempt, markProgress, reconcileMissing, seedTrack, amnesty } from '../src/core/state';
 import { backoffMs } from '../src/core/backoff';
 
 const NOW = 1_000_000_000;
@@ -340,13 +341,18 @@ describe('state helpers', () => {
     expect(t.givenUp).toBe(false);
   });
 
-  it('seedTrack and pruneMissing keep the map in sync with the sample', () => {
+  it('seedTrack and reconcileMissing keep the map in sync with the sample (F2 semantics)', async () => {
     const state = emptyState();
     seedTrack(state, item({ id: 9 }), NOW);
     seedTrack(state, item({ id: 10 }), NOW);
     expect(Object.keys(state.downloads).length).toBe(2);
-    pruneMissing(state, new Set([10]));
-    expect(Object.keys(state.downloads)).toEqual(['10']);
+    // Absent ids are no longer deleted on sight — they earn a miss tick
+    // (the full forget protocol lives in tests/state.test.ts).
+    const got = await reconcileMissing(state, new Set([10]), async () => undefined);
+    expect(Object.keys(state.downloads)).toEqual(['9', '10']);
+    expect(state.downloads['9']!.missTicks).toBe(1);
+    expect(got.found).toEqual([]);
+    expect(got.forgotten).toEqual([]);
   });
 
   it('emptyState has a sane shape', () => {
@@ -355,5 +361,255 @@ describe('state helpers', () => {
     expect(stats.recovered).toBe(0);
     expect(stats.actions.kick).toBe(0);
     expect(state.version).toBe(1);
+  });
+});
+
+describe('interruptVerdict — the interrupt fast path (D49, 2026-12-16 field log)', () => {
+  // Regression: the exact timeline from the v0.3.3 field log, where the
+  // watchdog SAW "Failed - Network error" (canResume=true, recoverable)
+  // and did nothing until the next tick — which never acted either.
+
+  it('test 1, 18:59:44Z: online interrupt, canResume=true → resume NOW', () => {
+    const verdict = interruptVerdict(
+      tracked(),
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+      settings(),
+      {},
+      true,
+      NOW,
+    );
+    expect(verdict).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
+  });
+
+  it('test 2, 19:06:31Z: interrupt while offline → hold (no attempts burned)', () => {
+    const verdict = interruptVerdict(
+      tracked(),
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+      settings(),
+      {},
+      false,
+      NOW,
+    );
+    expect(verdict).toEqual({ kind: 'ignore', why: 'offline-hold' });
+  });
+
+  it('non-resumable interrupt with autoRestart → restart NOW (not a dead resume)', () => {
+    const verdict = interruptVerdict(
+      tracked(),
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false }),
+      settings(),
+      {},
+      true,
+      NOW,
+    );
+    expect(verdict).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+  });
+
+  it('respects the backoff a previous attempt earned (D19 — converges, never loops)', () => {
+    const verdict = interruptVerdict(
+      tracked({ attempts: 1, nextAttemptAt: NOW + 30_000 }),
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+      settings(),
+      {},
+      true,
+      NOW,
+    );
+    expect(verdict).toEqual({ kind: 'waiting-backoff', msLeft: 30_000 });
+  });
+
+  it('respects the attempt budget — exhausted means give-up, not a 9th try', () => {
+    const verdict = interruptVerdict(
+      tracked({ attempts: 8 }),
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+      settings(),
+      {},
+      true,
+      NOW,
+    );
+    expect(verdict).toEqual({ kind: 'give-up' });
+  });
+
+  it('respects a paused watchdog and an open circuit breaker', () => {
+    expect(
+      interruptVerdict(
+        tracked(),
+        item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true }),
+        settings({ enabled: false }),
+        {},
+        true,
+        NOW,
+      ),
+    ).toEqual({ kind: 'ignore', why: 'watchdog-disabled' });
+    expect(
+      interruptVerdict(
+        tracked({ host: 'dead.example' }),
+        item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: true, host: 'dead.example' }),
+        settings(),
+        { 'dead.example': { count: 5, until: NOW + 60_000 } },
+        true,
+        NOW,
+      ),
+    ).toEqual({ kind: 'ignore', why: 'circuit-open' });
+  });
+});
+
+describe('F7 (v0.3.6) — danger gate: Safe Browsing holds', () => {
+  it('never acts while the browser holds the file for a user decision — even fully stalled', () => {
+    // The stall window matured (tracked() seeds 200 s ago); a danger-held
+    // download must never be kicked/resumed/restarted — the fix IS the
+    // user's click, and auto-accepting is a security anti-pattern.
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ danger: 'file' }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'ignore', why: 'danger-hold' });
+  });
+
+  it('holds interrupted downloads too — restart cannot bypass the prompt', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false, danger: 'uncommon' }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'ignore', why: 'danger-hold' });
+  });
+
+  it('acts again once the verdict is safe/accepted/policy-allowlisted (or unreported)', () => {
+    for (const danger of ['safe', 'accepted', 'allowlistedByPolicy', undefined]) {
+      const verdict = decide({
+        tracked: tracked(),
+        item: item({ danger }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      });
+      expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+    }
+  });
+});
+
+describe('F9 (v0.3.6) — scheme guard', () => {
+  it('hands off interrupted blob:/data:/filesystem: downloads without spending attempts', () => {
+    for (const url of [
+      'blob:https://example.com/uuid',
+      'data:text/plain;base64,QQ==',
+      'filesystem:https://example.com/temp/x.bin',
+    ]) {
+      const verdict = decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false, url, host: '(none)' }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      });
+      expect(verdict).toEqual({ kind: 'hands-off', reason: 'scheme' });
+    }
+  });
+
+  it('a stalled in-progress blob: download still gets the normal ladder (a kick may work)', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ url: 'blob:https://example.com/uuid' }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+});
+
+describe('F12 (v0.3.6) — policy blocks', () => {
+  it('SERVER_FORBIDDEN on a restart heir gets one probe — the alternate URL rung', () => {
+    const verdict = decide({
+      tracked: tracked({
+        attempts: 1,
+        heir: { seededAt: NOW - 60_000, rung: 'url', wasHtml: false, canaryCount: 0 },
+      }),
+      item: item({ state: 'interrupted', reason: 'SERVER_FORBIDDEN', canResume: false }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+  });
+
+  it('hands off once both restart rungs are spent — no 8-attempt burn on a 403', () => {
+    const verdict = decide({
+      tracked: tracked({
+        attempts: 2,
+        heir: { seededAt: NOW - 60_000, rung: 'final', wasHtml: false, canaryCount: 0 },
+      }),
+      item: item({ state: 'interrupted', reason: 'SERVER_FORBIDDEN', canResume: false }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'hands-off', reason: 'policy' });
+  });
+
+  it('SERVER_FORBIDDEN on the original download (not a heir) stays recoverable', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ state: 'interrupted', reason: 'SERVER_FORBIDDEN', canResume: false }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+  });
+
+  it('browser security blocks are hands-off immediately — zero probes, never restarted', () => {
+    for (const reason of ['FILE_VIRUS_INFECTED', 'FILE_BLOCKED', 'FILE_SECURITY_CHECK_FAILED']) {
+      const verdict = decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      });
+      expect(verdict).toEqual({ kind: 'hands-off', reason: 'policy' });
+    }
+  });
+});
+
+describe('F13 (v0.3.6) — heir grace', () => {
+  it('a young heir is exempt from stall-kicks (the Save-As picker case, E7)', () => {
+    const verdict = decide({
+      tracked: tracked({ heir: { seededAt: NOW - 10_000, rung: 'url', wasHtml: false, canaryCount: 0 } }),
+      item: item(),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'ignore', why: 'heir-grace' });
+  });
+
+  it('the grace ends after HEIR_GRACE_MS — normal stall detection resumes', () => {
+    const verdict = decide({
+      tracked: tracked({
+        heir: { seededAt: NOW - HEIR_GRACE_MS - 1, rung: 'url', wasHtml: false, canaryCount: 0 },
+      }),
+      item: item(),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('progress always wins over the grace window', () => {
+    const verdict = decide({
+      tracked: tracked({ heir: { seededAt: NOW - 10_000, rung: 'url', wasHtml: false, canaryCount: 0 } }),
+      item: item({ bytesReceived: 2000 }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 2000 });
   });
 });
