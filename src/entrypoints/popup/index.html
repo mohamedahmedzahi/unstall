@@ -38,6 +38,8 @@
         <ul id="attention-list" class="attention-list"></ul>
       </section>
 
+      <p id="profile" class="profile" hidden></p>
+
       <section class="stats">
         <div class="stat">
           <b id="stat-watching">–</b>
@@ -61,6 +63,9 @@
         <summary data-i18n="diagTitle">Diagnostics</summary>
         <ul id="diag-list" class="diag-list"></ul>
         <div class="diag-actions">
+          <button id="diag-probe" class="linklike" data-i18n="diagProbe">
+            Probe resume
+          </button>
           <button id="diag-copy" class="linklike" data-i18n="diagCopy">
             Copy diagnostics
           </button>
@@ -68,6 +73,7 @@
             Clear
           </button>
         </div>
+        <p id="diag-probe-result" class="diag-probe-result"></p>
       </details>
 
       <button id="toggle" class="toggle" data-i18n="pauseWatchdog">Pause watchdog</button>

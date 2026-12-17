@@ -1,3 +1,4 @@
+import { HEIR_GRACE_MS } from './constants';
 import { baseName, dangerClear } from './sampler';
 import type { DownloadItemView, Settings, StalledItem, WatchdogState } from './types';
 
@@ -8,6 +9,10 @@ import type { DownloadItemView, Settings, StalledItem, WatchdogState } from './t
  * moment it dies, not only once a stall window matures). Pure, and the
  * single source for both the popup's list and the toolbar badge (D26) —
  * they can never disagree about what needs attention.
+ *
+ * F17/F18 (v0.4.0): in-grace restart heirs surface as 'picker-pending'
+ * (informational — the badge excludes them), and every item carries the
+ * private-window flag for the popup to show.
  */
 export function collectStalled(
   live: DownloadItemView[],
@@ -19,6 +24,7 @@ export function collectStalled(
   for (const item of live) {
     const tracked = state.downloads[String(item.id)];
     if (!tracked) continue;
+    const incognito = item.incognito === true ? { incognito: true } : {};
     // F7 (v0.3.6): a Safe Browsing hold is attention-worthy the moment the
     // browser reports it — no stall window applies, because the fix IS a
     // user decision (accept or discard). Never auto-accept.
@@ -29,6 +35,7 @@ export function collectStalled(
         host: tracked.host,
         status: 'needs-user',
         reason: 'danger',
+        ...incognito,
       });
       continue;
     }
@@ -43,6 +50,7 @@ export function collectStalled(
           host: tracked.host,
           status: 'needs-user',
           reason: tracked.handsOff,
+          ...incognito,
         });
         continue;
       }
@@ -57,10 +65,26 @@ export function collectStalled(
         name: item.filename || baseName(item.url) || tracked.host,
         host: tracked.host,
         status,
+        ...incognito,
       });
       continue;
     }
     if (now - tracked.lastProgressAt <= settings.stallAfterSec * 1000) continue;
+    // F13/F17 (v0.4.0): a restart heir inside its grace window is sitting
+    // at 0 B/s most likely because the "Ask where to save" picker is open
+    // — kicking it cannot help and the pickers must not be fought. The
+    // decide() side already exempts it; the display side now says what it
+    // IS instead of showing a misleading "stalled" pill.
+    if (tracked.heir && now - tracked.heir.seededAt < HEIR_GRACE_MS) {
+      stalled.push({
+        id: item.id,
+        name: item.filename || baseName(item.url) || tracked.host,
+        host: tracked.host,
+        status: 'picker-pending',
+        ...incognito,
+      });
+      continue;
+    }
     const status: StalledItem['status'] = tracked.givenUp
       ? 'given-up'
       : tracked.pausedByUser
@@ -73,7 +97,30 @@ export function collectStalled(
       name: item.filename || baseName(item.url) || tracked.host,
       host: tracked.host,
       status,
+      ...incognito,
     });
   }
   return stalled.reverse(); // most recently started downloads first
+}
+
+/**
+ * F16 (v0.4.0): which download should the resume probe target? Preference:
+ * a TRACKED interrupted download (we know its host and history — the
+ * report line gains context), oldest first; any other interrupted item in
+ * the snapshot as the fallback; undefined when nothing interrupted exists
+ * to probe. Pure — the background performs the probe and the popup just
+ * shows what came back.
+ */
+export function pickProbeTarget(
+  live: DownloadItemView[],
+  state: WatchdogState,
+): number | undefined {
+  const trackedInterrupted = live
+    .filter((item) => item.state === 'interrupted' && state.downloads[String(item.id)])
+    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+  if (trackedInterrupted.length > 0) return trackedInterrupted[0]!.id;
+  const anyInterrupted = live
+    .filter((item) => item.state === 'interrupted')
+    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+  return anyInterrupted[0]?.id;
 }

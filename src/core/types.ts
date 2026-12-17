@@ -53,10 +53,26 @@ export interface DownloadItemView {
   mime?: string;
   /**
    * Epoch ms of the download's startTime (browsers report an ISO string).
-   * Used to bound adoption (D50): we only pick up untracked interrupted
-   * downloads that began recently, never ancient history.
+   * Anchored the 24 h adoption window before F20; now the backstop when
+   * the browser reports no endTime.
    */
   startedAt?: number;
+  /**
+   * Epoch ms of the download's endTime — set when the download completed
+   * or was interrupted ("when the failure happened"). F20 (v0.4.0): the
+   * 24 h adoption window anchors on THIS when present, so a download that
+   * started 30 h ago but failed 1 h ago is still adoptable (C5: a huge
+   * file that fought all night deserves the ladder, not amnesia).
+   * undefined while the download is still live.
+   */
+  endedAt?: number;
+  /**
+   * true when the download belongs to a private/incognito window (Chrome
+   * reports `incognito` on DownloadItem; Firefox may omit it). F18
+   * (v0.4.0): surfaced in the popup — such downloads only recover while
+   * that window (and the extension's permission for it) exist.
+   */
+  incognito?: boolean;
 }
 
 /** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
@@ -140,6 +156,18 @@ export interface TrackedDownload {
    */
   missTicks?: number;
   /**
+   * Composite fingerprint captured at seeding (F14, v0.4.0): the item's
+   * startTime (epoch ms) and totalBytes. Stored WITHOUT the URL (D16 —
+   * host is already on the record, and URLs are never persisted). Every
+   * by-ID probe hit is validated against it: the docs say ids are
+   * persistent across sessions, but if an id ever points at a DIFFERENT
+   * download (profile reset, exotic browser, corruption), the mismatch
+   * re-seeds fresh bookkeeping instead of trusting stale counters.
+   * Absent when the browser reported no startTime at seeding time —
+   * validation then fails open, like an unreported danger verdict.
+   */
+  fp?: { startedAt: number; totalBytes: number };
+  /**
    * Set while this download is a restart heir: it replaces a download we
    * cancelled and re-downloaded (D45). Carries the F8 URL-ladder context
    * (rung, original HTML-ness, canary budget) and anchors the F13 grace
@@ -215,13 +243,26 @@ export interface StalledItem {
   id: number;
   name: string;
   host: string;
-  status: 'stalled' | 'recovering' | 'given-up' | 'paused-by-you' | 'needs-user';
+  status:
+    | 'stalled'
+    | 'recovering'
+    | 'given-up'
+    | 'paused-by-you'
+    | 'needs-user'
+    /**
+     * F13/F17 (v0.4.0): a restart heir inside its grace window at 0 B/s —
+     * most likely the "Ask where to save" picker is open. Informational:
+     * excluded from the badge count, shown in the popup with guidance.
+     */
+    | 'picker-pending';
   /**
    * When status is 'needs-user': why Unstall stepped aside — 'danger' (F7:
    * Safe Browsing hold), 'scheme' (F9: blob/data download), 'policy' (F12:
    * forbidden / security block). Rendered as the pill label + hint.
    */
   reason?: 'danger' | 'scheme' | 'policy';
+  /** true when the download lives in a private/incognito window (F18). */
+  incognito?: boolean;
 }
 
 /** Payload the background answers the popup with. */
@@ -233,6 +274,12 @@ export interface StatusReport {
   needsAttention: number;
   stalled: StalledItem[];
   stats: WatchdogStats;
+  /**
+   * F18 (v0.4.0): the profile context the popup is looking from —
+   * `incognitoAllowed` is undefined when the browser does not expose the
+   * query (feature-detected, never a guess).
+   */
+  profile?: { incognitoAllowed?: boolean };
 }
 
 /** Diagnostic log levels (D47). */

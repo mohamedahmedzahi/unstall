@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyClockJump, emptyState, reconcileMissing, seedTrack } from '../src/core/state';
+import {
+  applyClockJump,
+  emptyState,
+  fingerprintMatches,
+  planBootReconcile,
+  reconcileMissing,
+  seedTrack,
+} from '../src/core/state';
 import type { DownloadItemView } from '../src/core/types';
 
 const view = (over: Partial<DownloadItemView>): DownloadItemView =>
@@ -149,5 +156,104 @@ describe('applyClockJump (F11, v0.3.6)', () => {
     const gap = applyClockJump(state, new Map(), 1000 + 300_000, THRESHOLD);
     expect(gap).toBe(300_000);
     expect(t.lastProgressAt).toBe(1000 + 300_000);
+  });
+});
+
+describe('fingerprintMatches + seedTrack (F14, v0.4.0)', () => {
+  it('seedTrack records the composite fingerprint when startTime is known', () => {
+    const state = emptyState();
+    const tracked = seedTrack(state, view({ id: 1, startedAt: 1234, totalBytes: 5000 }), 1000);
+    expect(tracked.fp).toEqual({ startedAt: 1234, totalBytes: 5000 });
+  });
+
+  it('seedTrack leaves the fingerprint absent when startTime is unknown — validation fails open', () => {
+    const state = emptyState();
+    const tracked = seedTrack(state, view({ id: 1, startedAt: undefined }), 1000);
+    expect(tracked.fp).toBeUndefined();
+    expect(fingerprintMatches(tracked, view({ id: 1, startedAt: 999999 }))).toBe(true);
+  });
+
+  it('a matching host + startTime + size matches, whatever either totalBytes wildcard', () => {
+    const state = emptyState();
+    const tracked = seedTrack(state, view({ id: 1, startedAt: 1234, totalBytes: 5000 }), 1000);
+    expect(fingerprintMatches(tracked, view({ id: 1, startedAt: 1234, totalBytes: 5000 }))).toBe(true);
+    // the size became known only after headers — unknown at seed is a wildcard
+    const unknown = seedTrack(state, view({ id: 2, startedAt: 5678, totalBytes: -1 }), 1000);
+    expect(fingerprintMatches(unknown, view({ id: 2, startedAt: 5678, totalBytes: 3_500_000_000 }))).toBe(true);
+    // unknown NOW is a wildcard too (still-live chunked download)
+    expect(fingerprintMatches(tracked, view({ id: 1, startedAt: 1234, totalBytes: -1 }))).toBe(true);
+  });
+
+  it('a different download under the same id does not match', () => {
+    const state = emptyState();
+    const tracked = seedTrack(state, view({ id: 1, startedAt: 1234, totalBytes: 5000 }), 1000);
+    // different startTime — the id resolves to a different download
+    expect(fingerprintMatches(tracked, view({ id: 1, startedAt: 9876, totalBytes: 5000 }))).toBe(false);
+    // different host
+    expect(
+      fingerprintMatches(tracked, view({ id: 1, startedAt: 1234, totalBytes: 5000, url: 'https://other.example/f.zip', host: 'other.example' })),
+    ).toBe(false);
+    // both sizes known and different
+    expect(fingerprintMatches(tracked, view({ id: 1, startedAt: 1234, totalBytes: 6000 }))).toBe(false);
+  });
+});
+
+describe('reconcileMissing + fingerprint (F14, v0.4.0)', () => {
+  it('a probe hit that fails the fingerprint drops the bookkeeping and hands the id back for a re-seed', async () => {
+    const state = emptyState();
+    seedTrack(state, view({ id: 946, startedAt: 111, totalBytes: 100 }), 1000);
+    const stranger = view({ id: 946, startedAt: 222, totalBytes: 100, state: 'interrupted', reason: 'NETWORK_FAILED' });
+    const gone = new Set<number>();
+    await reconcileMissing(state, gone, async () => undefined); // miss 1
+    await reconcileMissing(state, gone, async () => undefined); // miss 2
+    const got = await reconcileMissing(state, gone, async () => stranger, fingerprintMatches);
+    expect(got.mismatched).toEqual([946]);
+    expect(got.found.map((i) => i.id)).toEqual([946]); // caller re-seeds from this
+    expect(state.downloads['946']).toBeUndefined(); // stale bookkeeping gone
+  });
+
+  it('a probe hit that matches keeps the bookkeeping — v0.3.5 behavior unchanged', async () => {
+    const state = emptyState();
+    seedTrack(state, view({ id: 946, startedAt: 111, totalBytes: 100 }), 1000);
+    const same = view({ id: 946, startedAt: 111, totalBytes: 100, state: 'interrupted', reason: 'NETWORK_FAILED' });
+    const gone = new Set<number>();
+    await reconcileMissing(state, gone, async () => undefined); // miss 1
+    await reconcileMissing(state, gone, async () => undefined); // miss 2
+    const got = await reconcileMissing(state, gone, async () => same, fingerprintMatches);
+    expect(got.mismatched).toEqual([]);
+    expect(got.found.map((i) => i.id)).toEqual([946]);
+    expect(state.downloads['946']).toBeDefined();
+  });
+});
+
+describe('planBootReconcile (F19, v0.4.0)', () => {
+  it('a wedged kick (wePaused + still paused in the browser) is finished now, not after 10 min', () => {
+    const state = emptyState();
+    const wedged = seedTrack(state, view({ id: 1, paused: true }), 1000);
+    wedged.wePaused = true;
+    const live = new Map<number, DownloadItemView>([[1, view({ id: 1, paused: true })]]);
+    const resumeIds = planBootReconcile(state, live);
+    expect(resumeIds).toEqual([1]);
+    expect(wedged.wePaused).toBe(false); // the flag never outlives the plan
+  });
+
+  it('wePaused but no longer paused (interrupted / resumed elsewhere) just clears the flag', () => {
+    const state = emptyState();
+    const odd = seedTrack(state, view({ id: 2, state: 'interrupted', reason: 'NETWORK_FAILED' }), 1000);
+    odd.wePaused = true;
+    const gone = seedTrack(state, view({ id: 3 }), 1000);
+    gone.wePaused = true;
+    const resumeIds = planBootReconcile(state, new Map());
+    expect(resumeIds).toEqual([]);
+    expect(odd.wePaused).toBe(false);
+    expect(gone.wePaused).toBe(false);
+  });
+
+  it('never touches records that are not ours-mid-kick', () => {
+    const state = emptyState();
+    const clean = seedTrack(state, view({ id: 4, paused: true }), 1000); // user-paused
+    const resumeIds = planBootReconcile(state, new Map([[4, view({ id: 4, paused: true })]]));
+    expect(resumeIds).toEqual([]);
+    expect(clean.wePaused).toBe(false);
   });
 });

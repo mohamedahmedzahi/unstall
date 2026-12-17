@@ -327,3 +327,70 @@ describe('filterRelevant', () => {
     });
   });
 });
+
+describe('toView — F18/F20 (v0.4.0): endTime + incognito', () => {
+  it('parses endTime into epoch ms — the adoption anchor once a download has failed', () => {
+    const iso = '2026-12-17T09:04:28.000Z';
+    expect(toView({ id: 1, endTime: iso, state: 'interrupted', paused: false }).endedAt).toBe(
+      Date.parse(iso),
+    );
+    // absent or junk → undefined, never NaN
+    expect(toView({ id: 1, state: 'in_progress', paused: false }).endedAt).toBeUndefined();
+    expect(toView({ id: 1, endTime: 'not a date', state: 'interrupted', paused: false }).endedAt).toBeUndefined();
+  });
+
+  it('carries the incognito flag through when the browser reports it (F18)', () => {
+    expect(toView({ id: 1, incognito: true, state: 'in_progress', paused: false }).incognito).toBe(true);
+    expect(toView({ id: 1, incognito: false, state: 'in_progress', paused: false }).incognito).toBe(false);
+    // junk / absent → undefined, never a guess
+    expect(toView({ id: 1, incognito: 'yes', state: 'in_progress', paused: false }).incognito).toBeUndefined();
+    expect(toView({ id: 1, state: 'in_progress', paused: false }).incognito).toBeUndefined();
+  });
+});
+
+describe('filterRelevant — F20 (v0.4.0): adoption anchored on failure time', () => {
+  const NOW = Date.parse('2026-12-17T12:00:00Z');
+  const HOUR = 60 * 60 * 1000;
+
+  const dead = (over: Record<string, unknown>): any => ({
+    id: 1,
+    state: 'interrupted',
+    paused: false,
+    bytesReceived: 10,
+    totalBytes: 100,
+    url: 'https://cdn.example/f.zip',
+    reason: 'NETWORK_FAILED',
+    ...over,
+  });
+
+  it('a marathon download that started 30 h ago but FAILED one hour ago is adoptable (C5)', () => {
+    const got = filterRelevant(
+      [dead({ startedAt: NOW - 30 * HOUR, endedAt: NOW - 1 * HOUR })],
+      new Set<number>(),
+      NOW,
+    );
+    expect(got.map((i) => i.id)).toEqual([1]);
+  });
+
+  it('a download that failed 25 h ago stays untouched, however long it ran', () => {
+    const got = filterRelevant(
+      [dead({ startedAt: NOW - 30 * HOUR, endedAt: NOW - 25 * HOUR })],
+      new Set<number>(),
+      NOW,
+    );
+    expect(got).toEqual([]);
+  });
+
+  it('startTime remains the backstop when endTime is unreported', () => {
+    const got = filterRelevant(
+      [dead({ startedAt: NOW - 2 * HOUR })],
+      new Set<number>(),
+      NOW,
+    );
+    expect(got.map((i) => i.id)).toEqual([1]);
+  });
+
+  it('no timestamps at all → not adoptable (old saved items stay untouched)', () => {
+    expect(filterRelevant([dead({})], new Set<number>(), NOW)).toEqual([]);
+  });
+});

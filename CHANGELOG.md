@@ -1,0 +1,108 @@
+# Changelog
+
+Notable, user-relevant changes per version. Decision history lives in
+WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
+
+## 0.4.0 — 2026-12-18 — hardening, verification, UX (F14–F21)
+
+- **F14 — composite fingerprint**: bookkeeping is validated against the
+  download it belongs to (startTime + size + host, captured at seeding) on
+  every by-ID probe; an id that ever resolves to a different download
+  re-seeds fresh counters instead of trusting stale ones.
+- **F15 — durability + honesty**: important diagnostics persist the moment
+  they are logged (the 500 ms coalesce is skipped for info+); state and
+  heartbeat writes are guarded; the popup warns when the watchdog itself
+  has been silent for five minutes ("try reloading the extension").
+- **F16 — resume probe**: a Diagnostics button attempts a real `resume()`
+  on a dead download and shows the browser's verbatim answer — ground
+  truth for what the ladder can and cannot do.
+- **F17 — guidance, not just pills**: every "needs user action" state
+  carries a one-line hint (what happened, what Unstall did, what you can
+  do); a restarted download waiting for its first byte / save dialog is
+  narrated as *starting…* and does not light the badge.
+- **F18 — private windows**: downloads from incognito windows are flagged
+  in the popup, and the popup states whether private windows are watched
+  at all.
+- **F19 — boot reconciliation**: a kick the previous service-worker life
+  left half-finished (paused, resume never sent) is completed at boot
+  instead of waiting out the 10-minute rescue; all listeners are asserted
+  attached at boot.
+- **F20 — adoption by failure time**: untracked interrupted downloads are
+  adopted when they FAILED within 24 h (`endTime`), not when they started —
+  a 30-h marathon download that died an hour ago now qualifies.
+- **F21 — docs**: CHANGELOG.md (this file) and the committed audit
+  (docs/failure-cause-audit.md); README and design notes updated.
+- Tests: 174 (was 139); tsc clean; Chromium + Firefox builds green.
+
+## 0.3.6 — 2026-12-17 — the audited guards (F7–F13)
+
+- **F7 — danger gate**: Safe Browsing holds are surfaced ("needs your OK"),
+  never auto-accepted, never kicked while held.
+- **F8 — restart URL ladder + HTML canary**: restarts alternate
+  url/finalUrl; a restart that comes back as an HTML login/error page is
+  cancelled and the other URL tried once; finalUrl rung only exists when
+  distinct from url.
+- **F9 — scheme guard**: `blob:`/`data:`/`filesystem:` downloads are never
+  restarted ("page-tied").
+- **F10 — reconnect settle**: the first act after the network returns (or
+  the machine wakes) waits out a 2 s settle window; interrupts in the
+  window hold; unflagged pauses in the window are not attributed to the
+  user.
+- **F11 — clock-jump clamp**: sleep time is never mistaken for a stall
+  (threshold ≤ the stall window, not a multiple of the tick).
+- **F12 — policy class**: 403 on a restart heir gets one probe then
+  hands-off; browser security blocks get none — surfaced, not counted.
+- **F13 — heir grace**: fresh restarts are exempt from stall-kicks until
+  first byte or 5 minutes (the save-dialog case); dismissed pickers
+  forget cleanly.
+- Tests: 139 (was 103).
+
+## 0.3.5 — 2026-12-17 — the amnesia chain (F1–F6)
+
+- **F1** one unfiltered snapshot per tick (no state-filtered searches).
+- **F2** forgetting a download needs 3 consecutive misses AND a failed
+  by-ID probe — a single search miss never causes amnesia again.
+- **F3** the reconnect sweep probes every tracked id by ID.
+- **F4** completions are observed and credited.
+- **F5** a ~30 s wake-alarm chain runs while offline with anything tracked.
+- **F6** deltas log their changed keys; ticks log raw snapshot counts.
+- Tests: 103 (was 94).
+
+## 0.3.4 — 2026-12-17 — the interrupt event is the trigger (D49–D53)
+
+- Interrupts decide and act on the spot (event-driven, same rails as the
+  tick); untracked interrupted downloads within 24 h are adopted; all state
+  mutations run through one serialized job queue; diagnostics cover every
+  exit path; dead downloads appear in the popup/badge immediately.
+
+## 0.3.3 — 2026-12-16 — offline/reconnect recovery (D44–D48)
+
+- Recovery sweep with attempt amnesty on the offline → online transition;
+  canResume-aware ladder with escalate-on-error and the autoRestart
+  default (attempt inheritance bounds restart loops); the diagnostic ring
+  buffer (flight recorder) with popup tail/copy/clear; kick hardening
+  (staleness rescue, our-pause attribution).
+
+## 0.3.2 — 2026-12-15 — brand icon + listing polish
+
+- Custom icon set (six sizes, simplified small glyphs), screenshots in
+  browser context, sponsorship wiring (dormant).
+
+## 0.3.1 — 2026-12-15 — AMO manifest fix
+
+- `browser_specific_settings.gecko` with add-on ID,
+  `strict_min_version: 140.0`, and the mandatory
+  `data_collection_permissions: none` declaration; repo URL typos fixed.
+
+## 0.3.0 — 2026-12-14 — options, badge, i18n
+
+- Options page (enabled, stall threshold, max attempts, restart toggles),
+  toolbar badge (amber attention / red give-up), English + French locales
+  with parity pinned by tests, settings guardrails, AMO submission kit.
+
+## 0.2.0 — 2026-12-14 — watchdog MVP
+
+- Sampler + 90 s stall detector, resume ladder (resume / kick /
+  experimental restart), offline hold, backoff, per-domain circuit
+  breaker, popup status, deliberately-misbehaving test rig, 49 unit
+  tests, CI with zipped artifacts.

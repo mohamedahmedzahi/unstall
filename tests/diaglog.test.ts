@@ -138,3 +138,47 @@ describe('renderDiagReport (D47)', () => {
     expect(text).toContain('net: offline since');
   });
 });
+
+describe('F15 (v0.4.0) — immediate flush for info+ entries', () => {
+  it('an info entry persists without any explicit flush — the 500 ms coalesce is skipped', async () => {
+    diaglog.diag('info', 'net.online', { wasOfflineMs: 60_000 });
+    // No flushDiag() call, no timers: the important events are durable the
+    // moment they are logged (the audit's Round1#4 residual — entries
+    // lost with a dying SW within the coalesce window).
+    await vi.waitFor(() => {
+      expect(store.get(DIAGLOG_KEY)).toBeDefined();
+    });
+    const entries = store.get(DIAGLOG_KEY) as DiagEntry[];
+    expect(entries.map((e) => e.event)).toEqual(['net.online']);
+  });
+
+  it('debug entries still ride the 500 ms coalesce — they are the noise tier', async () => {
+    diaglog.diag('debug', 'tick.sample', { all: 3 });
+    // a few microtasks later: still only in memory
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.has(DIAGLOG_KEY)).toBe(false);
+    await diaglog.flushDiag();
+    expect(store.has(DIAGLOG_KEY)).toBe(true);
+  });
+
+  it('concurrent flushes never double-count — callers share the in-flight promise', async () => {
+    diaglog.diag('warn', 'dl.act', { id: 1, action: 'kick' });
+    // Two flushes started in parallel must not interleave their
+    // read-merge-write cycles (which would duplicate the stored entries).
+    await Promise.all([diaglog.flushDiag(), diaglog.flushDiag()]);
+    diaglog.diag('info', 'dl.recovered', { id: 1 });
+    await diaglog.flushDiag();
+    const entries = await diaglog.getDiagEntries();
+    expect(entries.map((e) => e.event)).toEqual(['dl.act', 'dl.recovered']);
+  });
+
+  it('flushing with an empty buffer is a no-op — repeated tick-exit flushes stay cheap', async () => {
+    diaglog.diag('info', 'x');
+    await diaglog.flushDiag();
+    const before = store.get(DIAGLOG_KEY);
+    await diaglog.flushDiag();
+    await diaglog.flushDiag();
+    expect(store.get(DIAGLOG_KEY)).toBe(before);
+  });
+});

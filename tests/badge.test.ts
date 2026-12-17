@@ -46,4 +46,16 @@ describe('computeBadge (D26)', () => {
     const badge = computeBadge([item(), item({ id: 2, status: 'needs-user', reason: 'danger' })], true);
     expect(badge).toEqual({ text: '2', color: 'red' });
   });
+
+  it('picker-pending heirs are narration, not attention — they do not light the badge (F17, v0.4.0)', () => {
+    // An heir waiting for the Save-As picker is deliberately being waited
+    // on; the popup lists it so the state is narrated, but the badge stays
+    // quiet — a normal restart must not look like trouble.
+    expect(computeBadge([item({ status: 'picker-pending' })], true)).toBeNull();
+    const badge = computeBadge(
+      [item({ status: 'picker-pending' }), item({ id: 2, status: 'stalled' })],
+      true,
+    );
+    expect(badge).toEqual({ text: '1', color: 'amber' });
+  });
 });

@@ -28,12 +28,14 @@ import { classifyInterrupt, filterRelevant, isOpaqueScheme, looksLikeHtml, toVie
 import {
   amnesty,
   applyClockJump,
+  fingerprintMatches,
   markAttempt,
   markProgress,
+  planBootReconcile,
   reconcileMissing,
   seedTrack,
 } from '../core/state';
-import { collectStalled } from '../core/status';
+import { collectStalled, pickProbeTarget } from '../core/status';
 import { loadState, readHeartbeat, saveState, writeHeartbeat } from '../core/storage';
 import type {
   DownloadItemView,
@@ -140,25 +142,74 @@ export default defineBackground(() => {
 
   // --- events --------------------------------------------------------------
 
-  browser.alarms.onAlarm.addListener((alarm) => {
+  // F19 (v0.4.0): named handlers so the boot-time listener assertion has
+  // something to verify (and, in a hypothetical future regression,
+  // something to re-attach). Registration stays synchronous in this same
+  // callback — the audit's Round1#3 verification — the assert is the
+  // regression guard that keeps it true.
+  const onAlarm = (alarm: any) => {
     if (alarm.name === TICK_ALARM_NAME || alarm.name === WAKE_ALARM_NAME) {
       void enqueueStateJob(() =>
         tick(alarm.name === WAKE_ALARM_NAME ? 'wake' : 'alarm'),
       );
     }
-  });
+  };
 
-  browser.downloads.onCreated.addListener((item: any) => {
+  const onCreated = (item: any) => {
     void enqueueStateJob(() => seedIfNew(item));
-  });
+  };
 
-  browser.downloads.onChanged.addListener((delta: any) => {
+  const onChanged = (delta: any) => {
     void enqueueStateJob(() => handleDelta(delta));
-  });
+  };
 
-  browser.downloads.onErased.addListener((id: number) => {
+  const onErased = (id: number) => {
     void enqueueStateJob(() => eraseTracked(id));
-  });
+  };
+
+  browser.alarms.onAlarm.addListener(onAlarm);
+  browser.downloads.onCreated.addListener(onCreated);
+  browser.downloads.onChanged.addListener(onChanged);
+  browser.downloads.onErased.addListener(onErased);
+
+  /**
+   * F19 (v0.4.0): the listener-race regression guard. Normally a no-op —
+   * the four handlers above are attached synchronously. It exists so a
+   * future refactor that breaks that invariant fails LOUDLY (a diag error
+   * + immediate re-attach) instead of silently dropping events, which is
+   * exactly the class the audit verified we do not have (Round1#3).
+   */
+  function assertListeners(): void {
+    const reattach: Array<() => void> = [];
+    const missing: string[] = [];
+    try {
+      if (!browser.alarms.onAlarm.hasListener(onAlarm)) {
+        missing.push('alarms.onAlarm');
+        reattach.push(() => browser.alarms.onAlarm.addListener(onAlarm));
+      }
+      if (!browser.downloads.onCreated.hasListener(onCreated)) {
+        missing.push('downloads.onCreated');
+        reattach.push(() => browser.downloads.onCreated.addListener(onCreated));
+      }
+      if (!browser.downloads.onChanged.hasListener(onChanged)) {
+        missing.push('downloads.onChanged');
+        reattach.push(() => browser.downloads.onChanged.addListener(onChanged));
+      }
+      if (!browser.downloads.onErased.hasListener(onErased)) {
+        missing.push('downloads.onErased');
+        reattach.push(() => browser.downloads.onErased.addListener(onErased));
+      }
+    } catch {
+      // A runtime without hasListener — nothing to assert, nothing to fix.
+      return;
+    }
+    if (missing.length === 0) return;
+    diag('error', 'boot.listeners', {
+      missing: missing.join(','),
+      note: 'reattaching now',
+    });
+    for (const attach of reattach) attach();
+  }
 
   // --- popup bridge --------------------------------------------------------
 
@@ -187,6 +238,45 @@ export default defineBackground(() => {
         () => sendResponse({ ok: true }),
         (err) => sendResponse({ error: String(err) }),
       );
+      return true;
+    }
+    if (message?.type === 'unstall:probe-resume') {
+      // F16 (v0.4.0): the A8 field test kit. One-shot diagnostic: attempt a
+      // real resume() on a real interrupted download and report the
+      // VERBATIM result — the error string is the payload (it verifies, in
+      // the field, the exact scope of Chromium's resume restrictions —
+      // 436887350 and the "Secure Enterprise Browser" note — so escalation
+      // tuning stays fact-based). Purely diagnostic: no attempt counting,
+      // no state mutation — only the diag entry and the response.
+      void (async () => {
+        try {
+          const state = await loadState();
+          const all = await api.search({ limit: 0, orderBy: ['-startTime'] });
+          const id =
+            typeof message.id === 'number' ? message.id : pickProbeTarget(all, state);
+          if (id === undefined) {
+            diag('info', 'dl.probe-resume', { note: 'no interrupted download to probe' });
+            sendResponse({ ok: false, error: 'no-interrupted-download' });
+            return;
+          }
+          let ok = true;
+          let error: string | undefined;
+          try {
+            await api.resume(id);
+          } catch (err) {
+            ok = false;
+            error = String(err);
+          }
+          diag(ok ? 'info' : 'warn', 'dl.probe-resume', {
+            id,
+            ok,
+            error: error?.slice(0, 300),
+          });
+          sendResponse({ ok, id, error });
+        } catch (err) {
+          sendResponse({ error: String(err) });
+        }
+      })();
       return true;
     }
     if (message?.type === 'unstall:toggle-enabled') {
@@ -282,7 +372,21 @@ export default defineBackground(() => {
       // interrupted newcomer is an ADOPTION (D50) — it failed while we
       // weren't watching (state race, SW-death gap, reload) and deserves
       // the same ladder as anything else.
+      // F14 (v0.4.0): the composite fingerprint. The docs promise ids are
+      // persistent across sessions; this is the free defense that turns
+      // that promise into a verified fact — an id that resolves to a
+      // DIFFERENT download re-seeds fresh bookkeeping instead of trusting
+      // counters earned by some other file.
       for (const item of relevant) {
+        const existing = state.downloads[String(item.id)];
+        if (existing && !fingerprintMatches(existing, item)) {
+          delete state.downloads[String(item.id)];
+          diag('warn', 'dl.fingerprint-reseed', {
+            id: item.id,
+            host: existing.host,
+            note: 'id resolved to a different download — bookkeeping re-seeded',
+          });
+        }
         if (!state.downloads[String(item.id)]) {
           const tracked = seedTrack(state, item, now);
           if (item.state === 'interrupted') {
@@ -291,6 +395,32 @@ export default defineBackground(() => {
               host: tracked.host,
               reason: item.reason || undefined,
               canResume: item.canResume,
+            });
+          }
+        }
+      }
+
+      // F19 (v0.4.0): boot reconciliation pass. A persisted wePaused flag
+      // means OUR kick was mid-flight when the SW died — the pause half
+      // landed, the resume half never did. D48's rescue handles it after
+      // 10 min; the boot tick is the moment we KNOW the resume was lost,
+      // so we finish those kicks now. The listener assertion rides the
+      // same pass (the one moment per SW life where "are we actually wired
+      // up" is worth verifying).
+      if (trigger === 'boot' || trigger === 'startup' || trigger === 'install') {
+        assertListeners();
+        const resumeIds = planBootReconcile(state, live);
+        for (const id of resumeIds) {
+          try {
+            await api.resume(id);
+            diag('info', 'boot.reconcile', { id, resumed: true });
+          } catch (err) {
+            // Not paused anymore / already gone — the flag is cleared
+            // either way; the ladder owns the item from here.
+            diag('warn', 'boot.reconcile', {
+              id,
+              resumed: false,
+              error: String(err).slice(0, 300),
             });
           }
         }
@@ -318,6 +448,7 @@ export default defineBackground(() => {
           const [item] = await api.search({ id });
           return item;
         },
+        fingerprintMatches, // F14: probe hits must still be OUR download
       );
       for (const id of reconcile.forgotten) {
         diag('warn', 'dl.forgot', {
@@ -325,6 +456,21 @@ export default defineBackground(() => {
           misses: PRUNE_AFTER_MISS_TICKS,
           note: 'probe confirmed gone',
         });
+      }
+      for (const id of reconcile.mismatched) {
+        // F14 (v0.4.0): the probe found a DIFFERENT download under a tracked
+        // id — the stale bookkeeping is already dropped; re-seed now so the
+        // decide loop below can act on it this very tick (adoption rules
+        // would otherwise hide an old-but-different interrupted item).
+        const item = reconcile.found.find((found) => found.id === id);
+        if (item && (item.state === 'in_progress' || item.state === 'interrupted')) {
+          const fresh = seedTrack(state, item, now);
+          diag('warn', 'dl.fingerprint-reseed', {
+            id,
+            host: fresh.host,
+            note: 'probe found a different download under this id',
+          });
+        }
       }
       for (const item of reconcile.found) {
         const tracked = state.downloads[String(item.id)];
@@ -389,6 +535,20 @@ export default defineBackground(() => {
             continue;
           }
           if (item.state !== 'in_progress' && item.state !== 'interrupted') continue;
+          // F14 (v0.4.0): the sweep's probe gets the same fingerprint
+          // validation as the forget protocol — a hit under a tracked id
+          // that is no longer OUR download re-seeds instead of amnestying
+          // stale counters onto a stranger.
+          const tracked = state.downloads[String(id)];
+          if (tracked && !fingerprintMatches(tracked, item)) {
+            delete state.downloads[String(id)];
+            const fresh = seedTrack(state, item, now);
+            diag('warn', 'dl.fingerprint-reseed', {
+              id,
+              host: fresh.host,
+              note: 'sweep probe found a different download under this id',
+            });
+          }
           relevant.push(item);
           live.set(item.id, item);
           diag('warn', 'sweep.probe-found', { id, state: item.state });
@@ -1113,9 +1273,35 @@ export default defineBackground(() => {
       enabled: settings.enabled,
       heartbeat: await readHeartbeat(),
       watching: active.length,
-      needsAttention: stalled.filter((s) => s.status !== 'paused-by-you').length,
+      // F17: picker-pending heirs are narration, not attention — the count
+      // matches the badge (D29: the two views cannot disagree).
+      needsAttention: stalled.filter(
+        (s) => s.status !== 'paused-by-you' && s.status !== 'picker-pending',
+      ).length,
       stalled: shown,
       stats: state.stats,
+      profile: await profileContext(),
     };
+  }
+
+  /**
+   * F18 (v0.4.0): the profile context for the popup. "Is this extension
+   * allowed in private windows?" decides whether incognito downloads can
+   * ever be watched — surfaced instead of guessed. Feature-detected: the
+   * query is not exposed by every runtime (WXT polyfills it on Firefox;
+   * Chrome exposes it on the deprecated `extension` namespace) — an
+   * absent answer stays absent, never a default.
+   */
+  async function profileContext(): Promise<{ incognitoAllowed?: boolean }> {
+    try {
+      const anyExt = (browser as any).extension;
+      if (anyExt && typeof anyExt.isAllowedIncognitoAccess === 'function') {
+        const allowed = await anyExt.isAllowedIncognitoAccess();
+        return { incognitoAllowed: !!allowed };
+      }
+    } catch {
+      // The query itself failing is a legitimate "cannot say".
+    }
+    return {};
   }
 });

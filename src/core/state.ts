@@ -29,8 +29,40 @@ export function seedTrack(
     wePaused: false,
     givenUp: false,
   };
+  // F14 (v0.4.0): capture the composite fingerprint at seeding — the
+  // startTime + totalBytes pair every later by-ID probe validates against.
+  // Absent when the browser reported no startTime (validation fails open).
+  if (item.startedAt !== undefined) {
+    tracked.fp = { startedAt: item.startedAt, totalBytes: item.totalBytes };
+  }
   state.downloads[String(item.id)] = tracked;
   return tracked;
+}
+
+/**
+ * F14 (v0.4.0): does the live item still match the bookkeeping we keep for
+ * its id? The docs promise ids are persistent across browser sessions —
+ * this is the free defense that keeps that a verified fact instead of an
+ * assumption: if an id ever resolves to a DIFFERENT download (profile
+ * reset, exotic browser, corrupted store), the mismatch is visible and the
+ * bookkeeping re-seeds fresh instead of trusting stale counters.
+ *
+ * Rules: an absent fingerprint fails open (seeded without startTime —
+ * like an unreported danger verdict, absence is not a signal); the host
+ * must match; the startTime must match exactly (browsers report it
+ * consistently once known); totalBytes is a wildcard on either side when
+ * unknown (≤ 0, e.g. -1 chunked) — the size legitimately becomes known
+ * only after response headers arrive.
+ */
+export function fingerprintMatches(tracked: TrackedDownload, item: DownloadItemView): boolean {
+  if (tracked.fp === undefined) return true;
+  if (item.startedAt === undefined) return true; // nothing to validate against
+  if (tracked.host !== item.host) return false;
+  if (item.startedAt !== tracked.fp.startedAt) return false;
+  const a = tracked.fp.totalBytes;
+  const b = item.totalBytes;
+  if (a > 0 && b > 0 && a !== b) return false;
+  return true;
 }
 
 /** What reconcileMissing concluded about the absentees (F2). */
@@ -41,6 +73,10 @@ export interface ReconcileResult {
   /** Ids whose bookkeeping was dropped: PRUNE_AFTER_MISS_TICKS consecutive
    *  misses AND the probe confirmed the download is gone. */
   forgotten: number[];
+  /** Ids whose probe hit FAILED the F14 fingerprint check: the bookkeeping
+   *  was dropped and the id handed back in `found` for a fresh re-seed —
+   *  the id resolves to a different download than the one we tracked. */
+  mismatched: number[];
 }
 
 /**
@@ -51,11 +87,18 @@ export interface ReconcileResult {
  * showed search({id}) keeps working while the list query under-reports,
  * so a probe hit means "still there, keep the bookkeeping", and only a
  * probe miss means truly gone. The caller logs dl.forgot/dl.probe-found.
+ *
+ * F14 (v0.4.0): a probe hit is only "still there" if the item still
+ * matches the tracked fingerprint — otherwise the bookkeeping is dropped
+ * (the id belongs to a different download now) and the item is returned
+ * via `found` + `mismatched` so the caller re-seeds it fresh. Callers that
+ * have no fingerprint can pass no predicate and get the v0.3.5 behavior.
  */
 export async function reconcileMissing(
   state: WatchdogState,
   liveIds: ReadonlySet<number>,
   probeById: (id: number) => Promise<DownloadItemView | undefined>,
+  matches: (tracked: TrackedDownload, item: DownloadItemView) => boolean = () => true,
 ): Promise<ReconcileResult> {
   const due: number[] = [];
   for (const [key, tracked] of Object.entries(state.downloads)) {
@@ -69,18 +112,27 @@ export async function reconcileMissing(
   }
   const found: DownloadItemView[] = [];
   const forgotten: number[] = [];
+  const mismatched: number[] = [];
   for (const id of due) {
     const probe = await probeById(id);
-    if (probe) {
-      const tracked = state.downloads[String(id)];
-      if (tracked) tracked.missTicks = 0;
-      found.push(probe);
-    } else {
+    if (!probe) {
       delete state.downloads[String(id)];
       forgotten.push(id);
+      continue;
     }
+    const tracked = state.downloads[String(id)];
+    if (tracked && !matches(tracked, probe)) {
+      // F14: the id resolves to a different download — drop the stale
+      // bookkeeping and hand the item back for a fresh seed.
+      delete state.downloads[String(id)];
+      mismatched.push(id);
+      found.push(probe);
+      continue;
+    }
+    if (tracked) tracked.missTicks = 0;
+    found.push(probe);
   }
-  return { found, forgotten };
+  return { found, forgotten, mismatched };
 }
 
 /** Reset the no-progress window after bytes moved again (D12 reset rule). */
@@ -155,4 +207,33 @@ export function amnesty(tracked: TrackedDownload): void {
   tracked.nextAttemptAt = 0;
   tracked.escalate = false;
   tracked.givenUp = false;
+}
+
+/**
+ * F19 (v0.4.0): the boot reconciliation plan. A persisted `wePaused` flag
+ * means OUR kick was mid-flight when the service worker died (or the
+ * browser restarted) — the pause half landed, the resume half never did.
+ * D48's in-decision rescue handles them after KICK_STALE_MS (10 min), but
+ * the SW boot is the moment we KNOW the resume was lost: finish those
+ * kicks now instead of letting a download sit wedged for ten minutes.
+ *
+ * Pure planner: walks the tracked records, clears `wePaused` on every
+ * planned id, and returns the ids that still need the resume half
+ * (live AND paused in the browser). Callers execute the resumes and log
+ * `boot.reconcile`; ids whose item is absent, unpaused or interrupted
+ * need nothing further — the normal ladder owns them from here.
+ */
+export function planBootReconcile(
+  state: WatchdogState,
+  live: ReadonlyMap<number, DownloadItemView>,
+): number[] {
+  const resumeIds: number[] = [];
+  for (const [key, tracked] of Object.entries(state.downloads)) {
+    if (!tracked.wePaused) continue;
+    tracked.wePaused = false;
+    const id = Number(key);
+    const item = live.get(id);
+    if (item?.paused) resumeIds.push(id);
+  }
+  return resumeIds;
 }

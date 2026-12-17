@@ -50,8 +50,9 @@ server errors) are auto-resumed **the moment the browser reports the
 failure** — the interrupt event itself is the trigger (D49), not the next
 minute's heartbeat — and a download that failed before Unstall was
 watching it (or while its bookkeeping was lost) is adopted and retried if
-it began within the last 24 h. File errors (disk full, access denied) are
-left for the browser to surface.
+it **failed** within the last 24 h — a marathon download that started
+30 h ago and died an hour ago still qualifies. File errors (disk full,
+access denied) are left for the browser to surface.
 
 **When your connection drops and comes back**, Unstall notices the
 offline → online transition and immediately runs a recovery sweep: every
@@ -72,7 +73,13 @@ tied to the page that created it ("page-tied" — impossible to restart
 from outside the page), and policy refusals like a 403 on a re-download
 or a browser security block ("blocked" — capped at one alternate-URL
 probe, then handed back to you). Each shows as a red-badged item in the
-toolbar with a one-word reason in the popup.
+toolbar, and the popup pairs the one-word reason with a one-line hint:
+what happened, what Unstall did about it, and what you can do. A freshly
+restarted download waiting for its first byte (or an open save dialog)
+is labeled *starting…* instead of a misleading *stalled*, and downloads
+from private windows carry a *private* pill — they only recover while
+that window exists, and only if the extension is allowed there (the
+popup's profile line says which).
 
 The toolbar icon carries a **badge** counting downloads that need attention
 — amber while we are working on them, red once anything was given up — so a
@@ -82,7 +89,13 @@ The popup's **Diagnostics** section is a built-in black-box flight recorder:
 every network transition, watchdog decision, ladder action and browser API
 error (verbatim, e.g. `DownloadItem.canResume must be true`) is kept in a
 bounded on-device log that can be copied as a plain-text report — so "it
-didn't do anything" becomes "exactly this failed, at this time".
+didn't do anything" becomes "exactly this failed, at this time". Important
+events (verdicts, actions, errors) are persisted the moment they are
+logged, and a **Probe resume** button attempts a real `resume()` on a dead
+download and prints the browser's verbatim answer — ground truth for what
+the ladder can and cannot do on your browser. And if the watchdog itself
+ever goes silent (no tick for five minutes), the popup says so instead of
+pretending to watch.
 
 ### Safety rails
 
@@ -132,10 +145,15 @@ lockstep.
 
 ## Status — Phase 2 (hardening + store prep)
 
-The watchdog is feature-complete for Chromium and Firefox; v0.3.0 adds the
-options page, the toolbar badge, EN/FR localization and store submission
-materials, and v0.3.1 hardens the manifest for AMO review (explicit add-on
-ID and the now-mandatory data-collection declaration).
+The watchdog is feature-complete for Chromium and Firefox. Since the Phase 2
+submission kit: v0.3.3–v0.3.4 made the recovery event-driven with an on-device
+flight recorder; v0.3.5 fixed the amnesia chain that let a download be
+forgotten after one bad sample; v0.3.6 added the audited guards (Safe
+Browsing holds, the restart URL ladder with an HTML canary, sleep/wake and
+reconnect patience, policy and scheme hands-off); and v0.4.0 hardens and
+surfaces it all — fingerprint-validated bookkeeping, adoption by failure
+time, richer popup guidance, the resume probe and the stale-heartbeat
+warning.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
