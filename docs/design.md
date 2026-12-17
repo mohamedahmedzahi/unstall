@@ -82,7 +82,7 @@ the audit verified we do not have.
    the browser says the download cannot be resumed (`canResume === false`,
    or a resume attempt actually errored — the `escalate` flag) and the
    failure is network-class; that is exactly what Chrome's own *Retry*
-   button offers for "Failed - Network error". For merely-stalled
+   button offers for "Failed — Network error". For merely-stalled
    downloads it stays behind `experimentalRestart` from the 4th attempt
    on. A replacement download inherits the spent attempts of the one it
    replaced, so restart loops converge to give-up + circuit.
