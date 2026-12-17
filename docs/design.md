@@ -20,17 +20,22 @@ manager: it does not queue, schedule, or accelerate anything.
 | Chrome never auto-resumes after a network interruption (crbug 40298484, since 2009) | Unstall runs a recovery sweep on the offline → online transition (D46) |
 | A download can be held for a Safe Browsing decision (`danger`), tied to its renderer (blob:/data:), or refused by policy (403 on an extension-context restart, security blocks) | the watchdog classifies and steps aside — needs-user states in the badge/popup, never auto-accept, never a doomed restart (F7/F9/F12) |
 | Extension-initiated `download()` loses the page's cookies/Referer; the server may answer with 403 or an HTML login page | the restart rung alternates url/finalUrl and an HTML canary cancels error pages (F8) |
+| Download ids are documented as persistent across browser sessions — a promise, not a proof | every by-ID probe hit is validated against a composite fingerprint (startTime + size + host) and re-seeds on mismatch (F14, v0.4.0) |
+| Private/incognito-window downloads exist only while that window (and the extension's permission for it) do | the popup flags them and states the profile context (F18, v0.4.0) |
 | The machine sleeps; alarms do not fire while it does | clock-jump detection rebases stall windows — sleep is never mistaken for a stall (F11) |
 | A just-reconnected network takes seconds to actually work (DHCP/DNS, captive portals) | acts wait out a 2 s settle window after the transition or a wake (F10) |
 | alarms floor: 1 min on Firefox | detection latency budget is ~1–2 min |
 
 ## 3. Detection (Phase 1, implemented)
 
-Every heartbeat (1 min): `downloads.search({ state: 'in_progress' })` plus
-`downloads.search({ state: 'interrupted' })` — tracked items, and (D50)
-untracked interrupted downloads that began within 24 h ("adoption": one
+Every heartbeat (1 min): ONE unfiltered snapshot — `downloads.search({ limit: 0, orderBy: ['-startTime'] })`
+(F1, v0.3.5) — classified client-side into tracked items and (D50/F20)
+untracked interrupted downloads that FAILED within 24 h ("adoption": one
 that failed while its bookkeeping was missing — state race, SW-death gap,
-extension reload — must not be invisible to every recovery path forever).
+extension reload — must not be invisible to every recovery path forever;
+F20, v0.4.0 anchors the window on `endTime` — the moment of failure — with
+`startTime` as the backstop, so a marathon download that started 30 h ago
+and failed an hour ago is adoptable while one that failed 25 h ago is not).
 All normalized into a cross-browser view (`src/core/sampler.ts`). No
 `bytesReceived` progress for `stallAfterSec` (default 90 s,
 user-configurable 15–900 since Phase 2) ⇒ stalled. Downloads the user
@@ -55,6 +60,17 @@ a working one (F10). Interrupts arriving inside the window hold too, and
 unflagged pauses are logged but not attributed to the user (the browser
 itself may pause during a transition).
 
+v0.4.0 hardens the bookkeeping itself: the seed loop, the forget
+protocol's by-ID probe and the sweep's probe all validate the **composite
+fingerprint** (F14 — startTime + totalBytes + host, captured at seeding);
+an id that resolves to a different download re-seeds fresh counters
+instead of trusting stale ones (`dl.fingerprint-reseed`). And on every
+SW boot a **reconciliation pass** (F19) finishes any kick the previous
+worker life left half-done (persisted `wePaused` + still paused ⇒ resume
+now, not after the 10-min D48 rescue) and asserts all four event
+listeners are attached — the regression guard for the listener-race class
+the audit verified we do not have.
+
 ## 4. The resume ladder
 
 1. **resume** — `downloads.resume()`. Gentlest; helps paused downloads and
@@ -66,7 +82,7 @@ itself may pause during a transition).
    the browser says the download cannot be resumed (`canResume === false`,
    or a resume attempt actually errored — the `escalate` flag) and the
    failure is network-class; that is exactly what Chrome's own *Retry*
-   button offers for "Failed — Network error". For merely-stalled
+   button offers for "Failed - Network error". For merely-stalled
    downloads it stays behind `experimentalRestart` from the 4th attempt
    on. A replacement download inherits the spent attempts of the one it
    replaced, so restart loops converge to give-up + circuit.
@@ -92,7 +108,9 @@ itself may pause during a transition).
      hands-off immediately. Both surface as "needs user" with a reason.
    - **heir grace** — a fresh heir is exempt from stall-kicks until its
      first byte or 5 minutes (the Save-As picker case); a dismissed
-     picker (erased heir) forgets the chain cleanly.
+     picker (erased heir) forgets the chain cleanly. The popup narrates
+     the wait as *picker-pending* ("starting…") instead of a misleading
+     *stalled* pill, excluded from the badge count (F13/F17, v0.4.0).
    - **danger gate** — none of this ever runs while Chrome is holding the
      file for a Safe Browsing decision (`danger` not
      safe/accepted/allowlisted): the user's click is the only fix.
@@ -124,7 +142,8 @@ then hands off with a surfaced reason instead of burning the full budget.
   downloads: { [id]: { host, lastBytes, lastProgressAt, attempts, nextAttemptAt,
                        pausedByUser, wePaused, givenUp, lastAction, lastActionAt, escalate,
                        heir?: { seededAt, rung, wasHtml, canaryCount },   // F8/F13
-                       handsOff?: 'policy' | 'scheme' } },                // F9/F12
+                       handsOff?: 'policy' | 'scheme',                    // F9/F12
+                       fp?: { startedAt, totalBytes } } },               // F14 (v0.4.0)
   domains:   { [host]: { count, until } },   // circuit breaker
   stats:     { recovered, givenUp, actions: { resume, kick, restart } },
   net:       { online, offlineSince, onlineSince? },   // R1 sweep + F10 settle
@@ -133,8 +152,8 @@ then hands off with a surfaced reason instead of burning the full budget.
 }
 ```
 
-All fields marked `?` are v0.3.6 additions and optional — old stores load
-unchanged (no STATE_VERSION bump).
+All fields marked `?` are v0.3.6/v0.4.0 additions and optional — old
+stores load unchanged (no STATE_VERSION bump).
 
 All mutations of this document (tick, onCreated/onErased, every onChanged
 branch) are serialized through one job queue (D51) — the whole-document
@@ -157,7 +176,7 @@ to act.
 ## 7. Module map
 
 ```
-src/core/            pure, unit-tested (139 tests, no browser needed)
+src/core/            pure, unit-tested (174 tests, no browser needed)
   constants.ts       tunables — every value is a WORKLOG decision
   types.ts           domain types
   sampler.ts         search normalization, host extraction, interrupt classes
@@ -165,18 +184,18 @@ src/core/            pure, unit-tested (139 tests, no browser needed)
   backoff.ts         D12 backoff schedule + clamp
   circuit.ts         domain circuit breaker
   ladder.ts          performAction() — the only place that touches downloads
-  state.ts           pure state mutations (seed/prune/mark*)
+  state.ts           pure state mutations (seed/prune/mark*/fingerprint/boot-reconcile)
   status.ts          collectStalled() — one source for popup list + badge (D29)
   badge.ts           computeBadge() pure decision + permission-free apply
   config.ts          settings + guardrails (corrupted values are repaired)
   diaglog.ts         diagnostic ring buffer — the black-box flight recorder (D47)
   i18n.ts            t() / applyTranslations() over browser.i18n
-  storage.ts         persistence (storage.local)
-  heartbeat.ts       tick + wake alarms
+  storage.ts         persistence (storage.local, guarded writes)
+  heartbeat.ts       tick + wake alarms + the stale-heartbeat check (F15)
   downloads-api.ts   thin browser adapter, injected for tests
 src/entrypoints/
   background.ts      wiring: events → decisions → actions → persistence
-  popup/             live status, needs-attention list, stats, pause toggle
+  popup/             live status, needs-attention list + guidance, stats, pause toggle
   options/           the five user settings (D24, D45)
 public/_locales/      en + fr messages (D25; parity pinned by tests)
 test-rig/            deliberately misbehaving download server (zero deps)
