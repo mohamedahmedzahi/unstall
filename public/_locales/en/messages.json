@@ -14,7 +14,9 @@
   "statusWatching": {
     "message": "Watching — heartbeat $age$ ago.",
     "placeholders": {
-      "age": { "content": "$1" }
+      "age": {
+        "content": "$1"
+      }
     }
   },
   "statusWaitingFirst": {
@@ -23,7 +25,9 @@
   "statusTickFailed": {
     "message": "Last tick failed ($why$).",
     "placeholders": {
-      "why": { "content": "$1" }
+      "why": {
+        "content": "$1"
+      }
     }
   },
   "statusOffline": {

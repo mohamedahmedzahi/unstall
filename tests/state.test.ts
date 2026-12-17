@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyClockJump, emptyState, reconcileMissing, seedTrack } from '../src/core/state';
 import type { DownloadItemView } from '../src/core/types';
 
