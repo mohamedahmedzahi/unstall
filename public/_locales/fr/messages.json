@@ -36,6 +36,9 @@
   "statusPaused": {
     "message": "Surveillance en pause — les téléchargements bloqués sont laissés tranquilles."
   },
+  "statusStale": {
+    "message": "La surveillance n'a pas battu depuis un moment — rechargez l'extension."
+  },
   "bgNotAnswering": {
     "message": "L'arrière-plan ne répond pas — rouvrez cette fenêtre."
   },
@@ -65,6 +68,30 @@
   },
   "badgePolicy": {
     "message": "bloqué"
+  },
+  "badgePickerPending": {
+    "message": "démarrage…"
+  },
+  "badgeIncognito": {
+    "message": "privé"
+  },
+  "hintDanger": {
+    "message": "Votre navigateur retient ce fichier en attente d'une décision de sécurité. Unstall ne touche jamais à ces fichiers — ouvrez la barre de téléchargement et choisissez Conserver ou Ignorer."
+  },
+  "hintScheme": {
+    "message": "Ce fichier vient d'une page (lien blob/data) : une extension ne peut pas le re-télécharger. S'il a échoué, relancez-le depuis la page."
+  },
+  "hintPolicy": {
+    "message": "Le serveur ou le navigateur a refusé ce téléchargement (bloqué, interdit ou lien expiré). Unstall s'est arrêté après des essais limités — rechargez la page d'origine et relancez-le."
+  },
+  "hintPicker": {
+    "message": "Unstall a relancé ce téléchargement et attend son démarrage — si une boîte d'enregistrement est ouverte, choisissez l'emplacement."
+  },
+  "profileIncognitoAllowed": {
+    "message": "Les téléchargements en fenêtre privée sont aussi surveillés."
+  },
+  "profileIncognitoOff": {
+    "message": "Les téléchargements en fenêtre privée ne sont pas surveillés — autorisez Unstall dans les fenêtres privées pour les couvrir."
   },
   "statActive": {
     "message": "actifs"
@@ -152,5 +179,14 @@
   },
   "diagClear": {
     "message": "Effacer"
+  },
+  "diagProbe": {
+    "message": "Tester la reprise"
+  },
+  "diagProbeOk": {
+    "message": "resume() a réussi"
+  },
+  "diagProbeNoTarget": {
+    "message": "Aucun téléchargement interrompu à tester."
   }
 }

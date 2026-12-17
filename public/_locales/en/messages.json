@@ -36,6 +36,9 @@
   "statusPaused": {
     "message": "Watchdog paused — stalled downloads are left alone."
   },
+  "statusStale": {
+    "message": "The watchdog hasn't ticked in a while — try reloading the extension."
+  },
   "bgNotAnswering": {
     "message": "Background not answering — reopen this popup."
   },
@@ -65,6 +68,30 @@
   },
   "badgePolicy": {
     "message": "blocked"
+  },
+  "badgePickerPending": {
+    "message": "starting…"
+  },
+  "badgeIncognito": {
+    "message": "private"
+  },
+  "hintDanger": {
+    "message": "Your browser is holding this file for a security decision. Unstall never touches held downloads — open the download bar and choose Keep or Discard."
+  },
+  "hintScheme": {
+    "message": "This file came from a page (blob/data link), so an extension cannot re-download it. If it failed, start it again from the page."
+  },
+  "hintPolicy": {
+    "message": "The server or the browser refused this download (blocked, forbidden or expired link). Unstall stopped after bounded retries — reload the source page and start it again."
+  },
+  "hintPicker": {
+    "message": "Unstall restarted this download and is waiting for it to begin — if a save dialog is open, choose where to save."
+  },
+  "profileIncognitoAllowed": {
+    "message": "Private-window downloads are watched too."
+  },
+  "profileIncognitoOff": {
+    "message": "Private-window downloads are not watched — allow Unstall in private windows to cover them."
   },
   "statActive": {
     "message": "active"
@@ -152,5 +179,14 @@
   },
   "diagClear": {
     "message": "Clear"
+  },
+  "diagProbe": {
+    "message": "Probe resume"
+  },
+  "diagProbeOk": {
+    "message": "resume() succeeded"
+  },
+  "diagProbeNoTarget": {
+    "message": "No interrupted download to probe."
   }
 }
