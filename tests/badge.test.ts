@@ -41,4 +41,9 @@ describe('computeBadge (D26)', () => {
     const many = Array.from({ length: 12 }, (_, i) => item({ id: i }));
     expect(computeBadge(many, true)).toEqual({ text: '9+', color: 'amber' });
   });
+
+  it('turns red when a download needs a USER decision (F7/F9/F12, v0.3.6)', () => {
+    const badge = computeBadge([item(), item({ id: 2, status: 'needs-user', reason: 'danger' })], true);
+    expect(badge).toEqual({ text: '2', color: 'red' });
+  });
 });
