@@ -529,3 +529,53 @@ is now proven. v0.4.1 closes the four findings that capture surfaced.
       the v0.4.1 zip, one offline drill to see the amber line, then the
       store uploads (AMO new version, Edge Add-ons) per
       docs/amo-submission.md
+
+## Session 15 — 2026-12-18 — v0.4.2: the deep-verification patch
+
+An independent end-to-end audit of the repository at v0.4.1 (fresh clone,
+npm ci → 181/181 tests → tsc → both builds → both zips, entry-by-entry
+packaging inspection, release-asset diff against the fresh build,
+repo-wide hygiene scans, and a line-by-line read of all 17 core modules,
+3 entrypoints and 14 test suites). Every published claim reproduced
+exactly; the AMO packaging lesson verified fixed; the v0.4.1 release
+zips verified content-identical to a fresh build. One latent defect
+surfaced — proven with a deterministic reproduction against the real
+seedTrack/fingerprintMatches before any fix was written — plus two
+stale branch refs from squash merges (deleted; content fully landed on
+main). v0.4.2 closes the defect. The F-2/F-3 observations (popup counter
+cosmetics, theoretical stats-shape hardening, WORKLOG inside the sources
+zip) were audited and deliberately left: not user-relevant, not worth
+the churn.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D80 | Canary heirs are seeded fingerprint-less: `heirSeed(newId, cancelled)` in state.ts builds the replacement's seed view with `startedAt: undefined`, and handleCanary seeds through it. The pre-fix seed spread the CANCELLED heir, so seedTrack captured its startTime as the new download's fingerprint — and since every download owns its startTime, the next tick's F14 validation always rejected Unstall's own replacement (mismatch → delete → re-seed), dropping the heir block: the F13 grace anchor, the inherited attempts, and the F8 one-canary-per-chain budget. If the alternate URL also served HTML, no canary could fire again and the page completed as the saved file; a misleading `dl.fingerprint-reseed` warning polluted the flight recorder after every successful canary recovery | The audit's suggested one-line fix, promoted to a named pure function so the decision is testable and greppable. Chosen over re-fetching the live item via `api.search({ id: newId })` (the seedIfNew pattern): a just-created download may report totalBytes 0/-1 before headers arrive, so a fetched fingerprint can itself mismatch one tick later; absent-fingerprint is F14's own documented fail-open case, and the heir's survival is exactly what F-1 is about. The ordinary restart path was never affected — onCreated seeds from the live view |
+
+### Session 15 checklist
+
+- [x] Deep verification of v0.4.1 reproduced: 181/181 tests, tsc clean,
+      both builds green, manifest at zip root, release zips
+      content-identical to fresh build, locales 61/61, no secrets or
+      debug leftovers
+- [x] F-1 repro written FIRST against the real modules (heir context
+      dropped one tick after a canary recovery: fingerprintMismatch →
+      re-seed → canaryCount/attempts/rung gone), then removed from the
+      tree after the fix — the repro belongs in the regression suite,
+      not the repo twice
+- [x] D80 — heirSeed (fingerprint-less canary seed) + 3 regression
+      tests: the seed carries no fingerprint; the heir record survives
+      the next tick's F14 validation with heir block, canary count and
+      inherited attempts intact; the pre-fix spread-seed shape is pinned
+      as the counter-example
+- [x] F-2 — stale squash-merge branches deleted on GitHub
+      (chore/amo-packaging-and-hygiene, fix/chrome-offline-recovery;
+      both fully landed on main)
+- [x] 184 unit tests (was 181); tsc clean; chromium + firefox builds
+      green; version 0.4.2
+- [x] CHANGELOG (0.4.2), README version narrative, design.md module map
+      (heirSeed, 184 tests)
+- [ ] Maintainer: tag v0.4.2, then the AMO upload of the v0.4.2 zips
+      per docs/amo-submission.md (the corrected v0.4.1 zips remain valid
+      — a failed validation creates nothing on AMO, so 0.4.1 was never
+      consumed; uploading 0.4.2 as the first listing version is equally
+      fine)

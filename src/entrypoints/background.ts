@@ -29,6 +29,7 @@ import {
   amnesty,
   applyClockJump,
   fingerprintMatches,
+  heirSeed,
   markAttempt,
   markProgress,
   planBootReconcile,
@@ -895,14 +896,11 @@ export default defineBackground(() => {
     }
     try {
       const newId = await api.download({ url: alternate, filename: item.filename });
-      const seed: DownloadItemView = {
-        ...item,
-        id: newId,
-        state: 'in_progress',
-        paused: false,
-        bytesReceived: 0,
-      };
-      const fresh = seedTrack(state, seed, now);
+      // F-1 (v0.4.2): seed the replacement WITHOUT the cancelled heir's
+      // fingerprint — the stale startedAt made the next tick's F14
+      // validation reject and re-seed our own heir, dropping the canary
+      // budget (D80).
+      const fresh = seedTrack(state, heirSeed(newId, item), now);
       fresh.attempts = tracked.attempts + 1; // the canary recovery spends one
       fresh.host = tracked.host;
       fresh.heir = {
