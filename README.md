@@ -60,7 +60,10 @@ offline → online transition and immediately runs a recovery sweep: every
  retry budget (the failure was the network's, not the server's) and the
  ladder acts right away instead of waiting out its backoff — after a
  short 2-second settle wait, because a freshly reconnected network is
- not yet a working one (DHCP/DNS still settling, captive portals). The
+ not yet a working one (DHCP/DNS still settling, captive portals). While
+ the network is down the popup says so: an amber *Offline — holding* line
+ (downloads resume automatically once the browser reports the network
+ back) instead of a green status that would imply everything is fine. The
  same patience applies after the machine wakes from sleep: time spent
  asleep is never mistaken for a stall, so closing your laptop mid-download
  doesn't get a healthy download kicked on reopen.
@@ -79,7 +82,10 @@ restarted download waiting for its first byte (or an open save dialog)
 is labeled *starting…* instead of a misleading *stalled*, and downloads
 from private windows carry a *private* pill — they only recover while
 that window exists, and only if the extension is allowed there (the
-popup's profile line says which).
+popup's footer line states the extension's private-window coverage).
+A download you paused yourself is labeled *paused by you* with a one-line
+hint telling you exactly how to resume it — Unstall itself will never
+touch it.
 
 The toolbar icon carries a **badge** counting downloads that need attention
 — amber while we are working on them, red once anything was given up — so a
@@ -100,7 +106,8 @@ pretending to watch.
 ### Safety rails
 
 - **Never touches a download you paused yourself** — any pause we did not
-  trigger ourselves is treated as the user's.
+  trigger ourselves is treated as the user's, and the popup's hint tells
+  you how to resume it.
 - **Never auto-accepts a dangerous download** — Safe Browsing holds are
   surfaced to you, not bypassed (and never kicked while held).
 - **Bounded retries**: 8 attempts per no-progress window (configurable,
@@ -150,10 +157,14 @@ submission kit: v0.3.3–v0.3.4 made the recovery event-driven with an on-device
 flight recorder; v0.3.5 fixed the amnesia chain that let a download be
 forgotten after one bad sample; v0.3.6 added the audited guards (Safe
 Browsing holds, the restart URL ladder with an HTML canary, sleep/wake and
-reconnect patience, policy and scheme hands-off); and v0.4.0 hardens and
+reconnect patience, policy and scheme hands-off); v0.4.0 hardens and
 surfaces it all — fingerprint-validated bookkeeping, adoption by failure
 time, richer popup guidance, the resume probe and the stale-heartbeat
-warning.
+warning. v0.4.1 (field-verified end to end: two kicks and a 393 MB
+recovery on a real overnight download) closes the four findings from
+that field log — the popup now shows the offline hold, diagnostics
+survive slow writes, the probe targets the newest dead download, and
+user-paused items carry a resume hint.
 
 | Phase | Scope | Status |
 | --- | --- | --- |

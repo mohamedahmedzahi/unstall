@@ -182,3 +182,71 @@ describe('F15 (v0.4.0) — immediate flush for info+ entries', () => {
     expect(store.get(DIAGLOG_KEY)).toBe(before);
   });
 });
+
+describe('v0.4.1 (field finding 2) — atomic buffer swap: no lost updates', () => {
+  it('entries logged DURING a slow write are persisted — not wiped by the post-write clear', async () => {
+    // Reproduces the 2026-12-18 08:26 field loss: on a just-woken machine
+    // the storage write took seconds, sweep.begin/net.settle were pushed
+    // while it was in flight, and v0.4.0's `buffer = []` (after the await)
+    // wiped them without ever persisting. The swap now happens BEFORE the
+    // first await; the returned promise drains whatever lands afterwards.
+    const fastSet = (globalThis as any).browser.storage.local.set;
+    let writes = 0;
+    (globalThis as any).browser.storage.local.set = async (items: Record<string, unknown>) => {
+      writes += 1;
+      if (writes === 1) await new Promise((r) => setTimeout(r, 40)); // the slow write
+      await fastSet(items);
+    };
+    diaglog.diag('info', 'sweep.begin'); // flush 1 starts; slow write in flight
+    diaglog.diag('info', 'net.settle'); // pushed DURING the write — v0.4.0 lost this one
+    await diaglog.flushDiag(); // settles only after the drain
+    const entries = store.get(DIAGLOG_KEY) as DiagEntry[];
+    expect(entries.map((e) => e.event)).toEqual(['sweep.begin', 'net.settle']);
+    // and nothing double-counted afterwards
+    expect((await diaglog.getDiagEntries()).map((e) => e.event)).toEqual(['sweep.begin', 'net.settle']);
+  });
+
+  it('a failed write restores the pending entries — the next trigger retries them', async () => {
+    (globalThis as any).browser.storage.local.set = async () => {
+      throw new Error('storage hiccup');
+    };
+    diaglog.diag('warn', 'dl.act', { id: 1 });
+    await diaglog.flushDiag(); // fails silently — nothing persisted…
+    expect(store.has(DIAGLOG_KEY)).toBe(false);
+    // …but the entries are restored to the buffer, so reads still tell the
+    // truth (the popup must never lose the newest lines to a write error).
+    expect((await diaglog.getDiagEntries()).map((e) => e.event)).toEqual(['dl.act']);
+    // storage recovers; the very next trigger persists everything, in order
+    (globalThis as any).browser.storage.local.set = async (items: Record<string, unknown>) => {
+      for (const [k, v] of Object.entries(items)) store.set(k, v);
+    };
+    diaglog.diag('info', 'dl.recovered', { id: 1 });
+    await diaglog.flushDiag();
+    expect((await diaglog.getDiagEntries()).map((e) => e.event)).toEqual(['dl.act', 'dl.recovered']);
+  });
+
+  it('entries mid-write stay visible — a report captured during a slow write shows the newest lines', async () => {
+    const fastSet = (globalThis as any).browser.storage.local.set;
+    (globalThis as any).browser.storage.local.set = async (items: Record<string, unknown>) => {
+      await new Promise((r) => setTimeout(r, 30));
+      await fastSet(items);
+    };
+    diaglog.diag('info', 'net.online'); // flush starts; write in flight
+    const midWrite = await diaglog.getDiagEntries(); // read WHILE the write runs
+    expect(midWrite.map((e) => e.event)).toContain('net.online');
+    await diaglog.flushDiag();
+    expect((store.get(DIAGLOG_KEY) as DiagEntry[]).map((e) => e.event)).toEqual(['net.online']);
+  });
+
+  it('clear during an in-flight write wipes cleanly — the landing entries cannot resurrect the log', async () => {
+    const fastSet = (globalThis as any).browser.storage.local.set;
+    (globalThis as any).browser.storage.local.set = async (items: Record<string, unknown>) => {
+      await new Promise((r) => setTimeout(r, 30));
+      await fastSet(items);
+    };
+    diaglog.diag('info', 'sw.start'); // slow write in flight
+    await diaglog.clearDiagLog(); // waits for the write, THEN removes
+    expect(store.has(DIAGLOG_KEY)).toBe(false);
+    expect(await diaglog.getDiagEntries()).toEqual([]);
+  });
+});

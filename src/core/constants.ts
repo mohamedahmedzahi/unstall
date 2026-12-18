@@ -100,6 +100,17 @@ export const PRUNE_AFTER_MISS_TICKS = 3;
 export const OFFLINE_WAKE_MS = 30_000;
 
 /**
+ * v0.4.1 (field finding 1): the heartbeat note the background writes while
+ * the offline hold (D12) is in effect — and the exact string the popup
+ * matches to render the amber "Offline — holding" line. v0.4.0 shipped a
+ * mismatched pair (background wrote 'offline-hold', the popup compared
+ * against 'offline'), so the popup showed a green "Watching" line for the
+ * entire offline window. Both sides now import this one constant, making
+ * the contract structural; tests/contract.test.ts pins the literal.
+ */
+export const NOTE_OFFLINE_HOLD = 'offline-hold';
+
+/**
  * F10 (v0.3.6): after the offline → online transition (or a wake from
  * sleep), the first ladder act waits this long. A freshly reconnected
  * network is not a working network: DHCP/DNS/route state still settles,

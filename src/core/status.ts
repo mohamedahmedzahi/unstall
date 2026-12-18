@@ -106,10 +106,17 @@ export function collectStalled(
 /**
  * F16 (v0.4.0): which download should the resume probe target? Preference:
  * a TRACKED interrupted download (we know its host and history — the
- * report line gains context), oldest first; any other interrupted item in
- * the snapshot as the fallback; undefined when nothing interrupted exists
- * to probe. Pure — the background performs the probe and the popup just
- * shows what came back.
+ * report line gains context), then any other interrupted item in the
+ * snapshot; undefined when nothing interrupted exists to probe. Pure —
+ * the background performs the probe and the popup just shows what came
+ * back.
+ *
+ * v0.4.1 (field finding 3): NEWEST first, both tiers. v0.4.0 sorted
+ * oldest-first, so the field probe's first press hit an ancient dead
+ * download (#383, weeks old) instead of the one the user was actually
+ * looking at (#948, seconds old) and returned Chromium's refusal about a
+ * file they had never seen. The newest interrupted download is the one a
+ * human pressing the button means.
  */
 export function pickProbeTarget(
   live: DownloadItemView[],
@@ -117,10 +124,10 @@ export function pickProbeTarget(
 ): number | undefined {
   const trackedInterrupted = live
     .filter((item) => item.state === 'interrupted' && state.downloads[String(item.id)])
-    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
   if (trackedInterrupted.length > 0) return trackedInterrupted[0]!.id;
   const anyInterrupted = live
     .filter((item) => item.state === 'interrupted')
-    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
   return anyInterrupted[0]?.id;
 }

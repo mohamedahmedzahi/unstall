@@ -1,5 +1,5 @@
 import { applyTranslations, t } from '../../core/i18n';
-import { isHeartbeatStale } from '../../core/heartbeat';
+import { isHeartbeatStale, isOfflineHold } from '../../core/heartbeat';
 import { logger } from '../../core/log';
 import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../core/types';
 
@@ -43,6 +43,9 @@ function badgeLabel(item: StalledItem): string {
  * F17 (v0.4.0): the one-line guidance under an attention item — what
  * happened, what Unstall did about it, and what the user can do. Only the
  * states where a human action actually changes the outcome get a hint.
+ * v0.4.1 (field finding 4): 'paused-by-you' joins the hinted states — a
+ * user pause froze #948 for 10 h in the field with zero in-UI guidance
+ * about how to undo it (Unstall itself must stay hands-off, D5).
  */
 function hintFor(item: StalledItem): string | undefined {
   if (item.status === 'needs-user') {
@@ -58,6 +61,7 @@ function hintFor(item: StalledItem): string | undefined {
     }
   }
   if (item.status === 'picker-pending') return t('hintPicker');
+  if (item.status === 'paused-by-you') return t('hintPausedByYou');
   return undefined;
 }
 
@@ -90,14 +94,33 @@ function render(): void {
   const dot = el('beat-dot');
   const text = el('status-text');
   const beat = report.heartbeat;
+  // v0.4.1 (field finding 1): the offline hold is VISIBLE — amber dot and
+  // its own status line. v0.4.0 compared the note against 'offline' while
+  // the background writes NOTE_OFFLINE_HOLD ('offline-hold'), so the pair
+  // never matched and the popup showed a green "Watching" line while the
+  // watchdog was (correctly) holding. isOfflineHold() is the shared,
+  // unit-tested predicate now — one source of truth for both sides.
+  const holding = isOfflineHold(beat);
   // F15 (v0.4.0): a silent heartbeat is a warning of its own — five missed
   // ticks means the watchdog is wedged, not busy. Shown in place of the
-  // usual "watching" line so it cannot be missed.
+  // usual "watching" line so it cannot be missed. (Checked BEFORE the
+  // offline hold: a wedged watchdog that last said "holding" must still
+  // surface as wedged — that is the more urgent problem.)
   const stale = beat !== null && beat.ok && isHeartbeatStale(beat);
   if (dot) {
     dot.classList.remove('ok', 'warn', 'bad', 'idle');
     dot.classList.add(
-      !report.enabled ? 'idle' : !beat ? 'warn' : stale ? 'warn' : beat.ok ? 'ok' : 'bad',
+      !report.enabled
+        ? 'idle'
+        : !beat
+          ? 'warn'
+          : holding
+            ? 'warn'
+            : stale
+              ? 'warn'
+              : beat.ok
+                ? 'ok'
+                : 'bad',
     );
   }
   if (text) {
@@ -107,10 +130,10 @@ function render(): void {
       text.textContent = t('statusWaitingFirst');
     } else if (!beat.ok) {
       text.textContent = t('statusTickFailed', String(beat.note ?? '?'));
-    } else if (beat.note === 'offline') {
-      text.textContent = t('statusOffline');
     } else if (stale) {
       text.textContent = t('statusStale');
+    } else if (holding) {
+      text.textContent = t('statusOffline');
     } else {
       const age = Math.max(0, Math.round((Date.now() - beat.at) / 1000));
       text.textContent = t('statusWatching', fmtAge(age));

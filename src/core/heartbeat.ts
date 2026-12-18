@@ -1,4 +1,4 @@
-import { POLL_INTERVAL_MIN, STALE_HEARTBEAT_MS, TICK_ALARM_NAME, WAKE_ALARM_NAME } from './constants';
+import { NOTE_OFFLINE_HOLD, POLL_INTERVAL_MIN, STALE_HEARTBEAT_MS, TICK_ALARM_NAME, WAKE_ALARM_NAME } from './constants';
 import type { Heartbeat } from './types';
 
 /**
@@ -34,4 +34,16 @@ export async function armWakeAlarm(atMs: number, now: number = Date.now()): Prom
  */
 export function isHeartbeatStale(beat: Heartbeat | null, now: number = Date.now()): boolean {
   return beat !== null && now - beat.at > STALE_HEARTBEAT_MS;
+}
+
+/**
+ * v0.4.1 (field finding 1): is the watchdog in the offline hold (D12)?
+ * Pure predicate over the heartbeat — the background writes the note via
+ * `finish(…, NOTE_OFFLINE_HOLD)` and the popup asks this function, so both
+ * sides share one exported constant instead of two string literals that
+ * once drifted apart ('offline-hold' vs 'offline' in v0.4.0 — the popup
+ * showed a green "Watching" line through the whole offline window).
+ */
+export function isOfflineHold(beat: Heartbeat | null): boolean {
+  return beat !== null && beat.ok && beat.note === NOTE_OFFLINE_HOLD;
 }

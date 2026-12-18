@@ -31,7 +31,7 @@
     }
   },
   "statusOffline": {
-    "message": "Hors ligne — en attente, aucun comptage."
+    "message": "Hors ligne — en attente. Les téléchargements reprennent automatiquement dès que le navigateur signale le retour du réseau."
   },
   "statusPaused": {
     "message": "Surveillance en pause — les téléchargements bloqués sont laissés tranquilles."
@@ -87,11 +87,14 @@
   "hintPicker": {
     "message": "Unstall a relancé ce téléchargement et attend son démarrage — si une boîte d'enregistrement est ouverte, choisissez l'emplacement."
   },
+  "hintPausedByYou": {
+    "message": "Vous avez mis ce téléchargement en pause — Unstall n'y touche pas. Reprenez-le depuis la page de téléchargements du navigateur et il sera de nouveau surveillé."
+  },
   "profileIncognitoAllowed": {
-    "message": "Les téléchargements en fenêtre privée sont aussi surveillés."
+    "message": "Unstall est autorisé dans les fenêtres privées — les téléchargements lancés là-bas sont aussi couverts."
   },
   "profileIncognitoOff": {
-    "message": "Les téléchargements en fenêtre privée ne sont pas surveillés — autorisez Unstall dans les fenêtres privées pour les couvrir."
+    "message": "Unstall n'est pas activé dans les fenêtres privées — les téléchargements lancés là-bas ne sont pas couverts. Activez « Autoriser en navigation privée » dans les détails de l'extension pour les couvrir."
   },
   "statActive": {
     "message": "actifs"

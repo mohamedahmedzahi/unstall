@@ -31,7 +31,7 @@
     }
   },
   "statusOffline": {
-    "message": "Offline — holding, not counting attempts."
+    "message": "Offline — holding. Downloads resume automatically once the browser reports the network back."
   },
   "statusPaused": {
     "message": "Watchdog paused — stalled downloads are left alone."
@@ -87,11 +87,14 @@
   "hintPicker": {
     "message": "Unstall restarted this download and is waiting for it to begin — if a save dialog is open, choose where to save."
   },
+  "hintPausedByYou": {
+    "message": "You paused this download — Unstall leaves it alone. Resume it from your browser's downloads page and it is watched again."
+  },
   "profileIncognitoAllowed": {
-    "message": "Private-window downloads are watched too."
+    "message": "Unstall is allowed in private windows — downloads started there are covered too."
   },
   "profileIncognitoOff": {
-    "message": "Private-window downloads are not watched — allow Unstall in private windows to cover them."
+    "message": "Unstall is not enabled in private windows — downloads started there are not covered. Enable “Allow in Incognito” in the extension's details to cover them."
   },
   "statActive": {
     "message": "active"

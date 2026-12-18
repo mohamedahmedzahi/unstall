@@ -358,6 +358,7 @@ download interrupted at 09:04:28 (NETWORK_FAILED, canResume=true), a
 net.online sweep ran at 09:04:33 with relevant=0 (blind), and by
 09:04:59 the download's bookkeeping was GONE — pruned by a single
 snapshot miss — while `search({id})` still found it at 09:04:28+11s.
+
 Root cause chain: the tick's two state-filtered searches under-reported
 at the worst moment (A1/A2), `pruneMissing` deleted on one miss (C1/C2),
 the sweep only looked at the (empty) filtered set (C3), completions were
@@ -485,3 +486,46 @@ warning).
       NETWORK_FAILED download, the popup walkthrough for each needs-user
       state, an incognito-window download, plus any v0.3.5/v0.3.6 drills
       not yet done (offline/reconnect, lid-close mid-download)
+
+## Session 14 — 2026-12-18 — v0.4.1: the field-findings patch
+
+The maintainer ran the v0.4.0 field drills for real (Session 13's open
+item): a 400 MB-class download from `213-133-102-104.top` taken through
+an overnight pause, a wake-from-sleep, a user resume, a second network
+cut and reconnect — and this time the AUTOMATIC act path fired end to
+end: `sweep → amnesty → settle → kick 1 → kick 2 → retry-take →
+recovered` (two kicks, 383.3 MB and 393.7 MB recovered, attempts=0,
+givenUp=0; every interval in the 699-entry log recomputed and consistent
+with the design — settle 2 s, 90 s stall maturity, 30 s alarm floor).
+The one thing the first capture could not prove (the auto-recovery act)
+is now proven. v0.4.1 closes the four findings that capture surfaced.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D76 | Offline-hold contract made structural (finding 1): `NOTE_OFFLINE_HOLD` in constants, written by the background's offline branch and consumed by a new pure predicate `isOfflineHold(beat)`; popup shows the amber dot + `statusOffline` line (reworded: "Downloads resume automatically once the browser reports the network back"); `tests/contract.test.ts` pins the literal, the predicate (including that the v0.4.0 drift string `'offline'` never matches) and the writeHeartbeat→readHeartbeat round trip; stale beats beat the hold line (a wedged watchdog that last said "holding" surfaces as wedged) | The single biggest contributor to the field confusion was UI that said "everything is normal" while the watchdog correctly held. Two string literals in two files is not a contract — one exported constant plus a shared, unit-tested predicate is. The staleness order matters: silence is a worse finding than a hold |
+| D77 | Diaglog atomic swap (finding 2): `doFlush` swaps the buffer out synchronously BEFORE the first await (`pending = buffer; buffer = []`), tracks it in `inFlight` (visible to `getDiagEntries` so reports captured mid-write show the newest lines), restores to the FRONT of the buffer on write failure, and `flushDiag`'s returned promise drains entries pushed during a write ('failed' breaks the loop — no spin against a failing store); `clearDiagLog` awaits the in-flight write before removing | The recorder's core promise (F6: every delta leaves a trace) broke exactly when a slow machine made traces matter — `sweep.begin`/`net.settle` vanished behind a `buffer = []` that ran after the await. The race was intermittent (it did NOT recur in the second capture), which is the argument for the regression test with a deliberately slow storage stub: intermittent races need deterministic proofs |
+| D78 | Probe target newest-first (finding 3): `pickProbeTarget` sorts `startedAt` descending in both tiers (tracked first, then any interrupted) | The first field press hit ancient #383 (weeks dead) instead of the seconds-old #948 the user was watching, and returned Chromium's refusal about a file they had never seen. Newest-first is what a human pressing "Probe resume" means |
+| D79 | Guidance completion (finding 4): `hintPausedByYou` (EN/FR) under every *paused by you* item — hands-off is kept (D5), the hint says how to undo it; the profile line reworded to be explicitly extension-scoped ("Unstall is not enabled in private windows — downloads started there are not covered. Enable …") and relocated to the popup footer next to the other extension-level facts | A 10-hour freeze with zero in-UI guidance about the undo is the exact E-layer failure the audit flagged for other states. The profile line at the top of the popup read as a statement about the CURRENT download; it is coverage scoping for the whole extension, and now it sits (and reads) like one |
+
+### Session 14 checklist
+
+- [x] Field record verified: every interval in the 699-entry v0.4.0 log
+      recomputed (scripts/verify_v041_field.py methodology); the
+      auto-recovery act path is proven in the field
+- [x] Finding 1 — NOTE_OFFLINE_HOLD + isOfflineHold + amber dot +
+      statusOffline reword (EN/FR) + contract tests
+- [x] Finding 2 — atomic buffer swap + inFlight visibility + failure
+      restore + drain + clear-waits-for-write + 4 regression tests
+      (slow-write lost-update, failure restore, mid-write read, clean
+      clear)
+- [x] Finding 3 — pickProbeTarget newest-first (both tiers), tests updated
+- [x] Finding 4 — hintPausedByYou + profile line reworded and moved to the
+      footer, EN/FR parity
+- [x] 181 unit tests (was 174); tsc clean; chromium + firefox builds
+      green; version 0.4.1
+- [x] CHANGELOG (0.4.1), README (offline line, paused-by-you hint, footer
+      profile line, status narrative)
+- [ ] Maintainer: tag v0.4.1 + GitHub release, reload the extension from
+      the v0.4.1 zip, one offline drill to see the amber line, then the
+      store uploads (AMO new version, Edge Add-ons) per
+      docs/amo-submission.md
