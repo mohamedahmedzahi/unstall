@@ -164,7 +164,10 @@ warning. v0.4.1 (field-verified end to end: two kicks and a 393 MB
 recovery on a real overnight download) closes the four findings from
 that field log — the popup now shows the offline hold, diagnostics
 survive slow writes, the probe targets the newest dead download, and
-user-paused items carry a resume hint.
+user-paused items carry a resume hint. v0.4.2 closes the one latent
+defect an independent deep verification of the repository found: the
+canary-restart replacement kept the cancelled download's fingerprint and
+lost its chain bookkeeping one tick later.
 
 | Phase | Scope | Status |
 | --- | --- | --- |

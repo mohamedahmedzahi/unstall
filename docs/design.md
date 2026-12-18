@@ -176,7 +176,7 @@ to act.
 ## 7. Module map
 
 ```
-src/core/            pure, unit-tested (174 tests, no browser needed)
+src/core/            pure, unit-tested (184 tests, no browser needed)
   constants.ts       tunables — every value is a WORKLOG decision
   types.ts           domain types
   sampler.ts         search normalization, host extraction, interrupt classes
@@ -184,7 +184,7 @@ src/core/            pure, unit-tested (174 tests, no browser needed)
   backoff.ts         D12 backoff schedule + clamp
   circuit.ts         domain circuit breaker
   ladder.ts          performAction() — the only place that touches downloads
-  state.ts           pure state mutations (seed/prune/mark*/fingerprint/boot-reconcile)
+  state.ts           pure state mutations (seed/heirSeed/prune/mark*/fingerprint/boot-reconcile)
   status.ts          collectStalled() — one source for popup list + badge (D29)
   badge.ts           computeBadge() pure decision + permission-free apply
   config.ts          settings + guardrails (corrupted values are repaired)

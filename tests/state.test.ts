@@ -3,6 +3,7 @@ import {
   applyClockJump,
   emptyState,
   fingerprintMatches,
+  heirSeed,
   planBootReconcile,
   reconcileMissing,
   seedTrack,
@@ -255,5 +256,54 @@ describe('planBootReconcile (F19, v0.4.0)', () => {
     const resumeIds = planBootReconcile(state, new Map([[4, view({ id: 4, paused: true })]]));
     expect(resumeIds).toEqual([]);
     expect(clean.wePaused).toBe(false);
+  });
+});
+
+describe('heirSeed (F-1, v0.4.2 — the canary heir survives its own first tick)', () => {
+  // Deep-verification regression (report §4.1): the canary replacement was
+  // seeded by spreading the CANCELLED heir, so seedTrack captured its
+  // startTime — and the next tick's F14 validation rejected Unstall's own
+  // replacement (startedAt mismatch → delete + re-seed), silently dropping
+  // the heir block: grace anchor, inherited attempts, canary budget.
+
+  it('the seed never carries the cancelled download\'s fingerprint', () => {
+    const cancelled = view({ id: 7, startedAt: 880_000, totalBytes: 5000, bytesReceived: 5000 });
+    const seed = heirSeed(42, cancelled);
+    expect(seed.id).toBe(42);
+    expect(seed.state).toBe('in_progress');
+    expect(seed.paused).toBe(false);
+    expect(seed.bytesReceived).toBe(0);
+    expect(seed.startedAt).toBeUndefined(); // the whole point (D80)
+  });
+
+  it('the seeded heir passes F14 validation one tick later — heir block, canary count and inherited attempts intact', () => {
+    const state = emptyState();
+    const cancelled = view({ id: 7, startedAt: 880_000, totalBytes: 5000, bytesReceived: 5000 });
+    const fresh = seedTrack(state, heirSeed(42, cancelled), 1_000_000);
+    expect(fresh.fp).toBeUndefined(); // fails open by F14's own rule
+    fresh.attempts = 4; // inherited + the canary recovery's own spend
+    fresh.heir = { seededAt: 1_000_000, rung: 'final', wasHtml: false, canaryCount: 1 };
+
+    // One tick later the replacement appears in the sample with the
+    // startTime of ITS OWN — the exact moment the pre-fix heir died.
+    const replacement = view({ id: 42, startedAt: 1_060_000, totalBytes: 5000, bytesReceived: 1200 });
+    expect(fingerprintMatches(fresh, replacement)).toBe(true);
+
+    // What survives is the record with the chain context — budget spent,
+    // rung recorded, attempts carried.
+    expect(fresh.heir?.canaryCount).toBe(1);
+    expect(fresh.heir?.rung).toBe('final');
+    expect(fresh.attempts).toBe(4);
+  });
+
+  it('pins the pre-fix shape: a spread seed poisons the fingerprint and the wiring re-seeds — heir gone', () => {
+    const state = emptyState();
+    const cancelled = view({ id: 7, startedAt: 880_000, totalBytes: 5000, bytesReceived: 5000 });
+    // Exactly what handleCanary built before v0.4.2:
+    const oldSeed = { ...cancelled, id: 42, state: 'in_progress' as const, paused: false, bytesReceived: 0 };
+    const poisoned = seedTrack(state, oldSeed, 1_000_000);
+    const replacement = view({ id: 42, startedAt: 1_060_000, totalBytes: 5000, bytesReceived: 1200 });
+    expect(poisoned.fp).toEqual({ startedAt: 880_000, totalBytes: 5000 }); // the cancelled heir's
+    expect(fingerprintMatches(poisoned, replacement)).toBe(false); // → delete + re-seed, heir lost
   });
 });

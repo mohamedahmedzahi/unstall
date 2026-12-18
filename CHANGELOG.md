@@ -3,6 +3,28 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.4.2 — 2026-12-18 — the deep-verification patch
+
+One fix from the independent deep verification of v0.4.1 (a full audit
+that reproduced every published claim from a clean clone: build, tests,
+packaging, release-asset diff, line-by-line review — one latent defect
+found, proven with a deterministic reproduction):
+
+- **Canary replacements keep their chain bookkeeping.** The seed for a
+  canary-restart replacement inherited the cancelled download's
+  startTime, so the very next tick's fingerprint validation (F14)
+  rejected Unstall's own replacement and re-seeded it fresh — silently
+  dropping the heir block: the grace anchor, the inherited attempt count
+  and the one-canary-per-chain budget. If the alternate URL also
+  answered with an HTML page, no canary could fire again and that page
+  completed as the saved file; a misleading `dl.fingerprint-reseed`
+  warning also landed in the flight recorder right after every
+  successful canary recovery. The seed is now built by `heirSeed()`,
+  which carries no fingerprint at all — F14's documented fail-open rule
+  for absent fingerprints — so the heir survives the tick that validates
+  it.
+- Tests: 184 (was 181); tsc clean; Chromium + Firefox builds green.
+
 ## 0.4.1 — 2026-12-18 — the field-findings patch
 
 Four fixes from the 2026-12-17/18 field verification of v0.4.0 (the log

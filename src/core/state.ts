@@ -40,6 +40,30 @@ export function seedTrack(
 }
 
 /**
+ * F-1 (v0.4.2, deep-verification): the seed view for a canary replacement.
+ * It deliberately carries NO fingerprint: seedTrack captures the composite
+ * fingerprint (F14) from whatever view it is handed, and the old seed —
+ * built by spreading the cancelled heir — inherited its startTime. The
+ * replacement has a startTime of its own, so the very next tick's
+ * fingerprint validation rejected Unstall's own heir (mismatch → delete →
+ * re-seed), silently dropping the heir block: the F13 grace anchor, the
+ * inherited attempt count and, above all, the F8 canary budget — the
+ * one-canary-per-chain bound. With no fingerprint, F14 fails open by its
+ * own documented rule (absence is not a signal) and the heir context
+ * survives the tick that validates it.
+ */
+export function heirSeed(newId: number, cancelled: DownloadItemView): DownloadItemView {
+  return {
+    ...cancelled,
+    id: newId,
+    state: 'in_progress',
+    paused: false,
+    bytesReceived: 0,
+    startedAt: undefined, // no stale fingerprint — F14 fails open, the heir survives
+  };
+}
+
+/**
  * F14 (v0.4.0): does the live item still match the bookkeeping we keep for
  * its id? The docs promise ids are persistent across browser sessions —
  * this is the free defense that keeps that a verified fact instead of an
