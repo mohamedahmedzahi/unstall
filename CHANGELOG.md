@@ -3,6 +3,35 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.4.1 — 2026-12-18 — the field-findings patch
+
+Four fixes from the 2026-12-17/18 field verification of v0.4.0 (the log
+of a real overnight download, cut-off network and all):
+
+- **The popup now says it is holding while offline.** v0.4.0 compared the
+  heartbeat note against `'offline'` while the background wrote
+  `'offline-hold'` — a pair that could never match, so the popup showed a
+  green "Watching" line through the whole offline window. Both sides now
+  share one exported constant; the dot turns amber and the line explains
+  that downloads resume automatically once the browser reports the network
+  back.
+- **Diagnostics can no longer lose entries during a slow write.** The
+  flush race that ate `sweep.begin`/`net.settle` on a just-woken machine
+  is closed: the buffer is swapped out synchronously before the write,
+  entries logged mid-write get their own write, a failed write restores
+  its entries for the next trigger, and a report captured mid-write still
+  shows the newest lines.
+- **"Probe resume" targets the newest interrupted download**, not the
+  oldest — the first field press hit a weeks-old dead download instead of
+  the one on screen and returned an error about a file the user had never
+  seen.
+- **Clearer private-window line + a "paused by you" hint.** The profile
+  line is now explicitly about the extension ("Unstall is not enabled in
+  private windows — …") and moved to the footer; and a download you paused
+  yourself — hands-off forever by design — now carries the one-line hint
+  telling you how to resume it. French included.
+- Tests: 181 (was 174); tsc clean; Chromium + Firefox builds green.
+
 ## 0.4.0 — 2026-12-18 — hardening, verification, UX (F14–F21)
 
 - **F14 — composite fingerprint**: bookkeeping is validated against the
