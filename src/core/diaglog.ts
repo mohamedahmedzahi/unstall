@@ -23,6 +23,12 @@ const console = logger('diaglog');
 
 /** In-memory cache of the persisted entries (null = not loaded yet). */
 let buffer: DiagEntry[] | null = null;
+/** v0.4.1 (field finding 2): entries swapped OUT of the buffer by an
+ *  in-flight write — still our newest data, just not durable yet. Kept
+ *  separate so getDiagEntries() can show them during a slow write (the
+ *  "Copy diagnostics" button must never miss the newest lines) and so a
+ *  failed write can restore them without losing anything. */
+let inFlight: DiagEntry[] | null = null;
 /** Coalesced flush timer — bursts of events share one storage write. */
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 /** In-flight flush chain (F15): concurrent flushes must never interleave
@@ -85,38 +91,71 @@ function scheduleFlush(): void {
 /** Persist the buffer now (called at tick exit; by the flush timer; and,
  *  since F15, immediately for info+ entries). Serialized through an
  *  in-flight chain: a second caller gets the SAME promise instead of
- *  starting a parallel read-merge-write cycle (which would double-count). */
+ *  starting a parallel read-merge-write cycle (which would double-count).
+ *
+ *  v0.4.1 (field finding 2): the promise also covers the DRAIN — entries
+ *  pushed while a write is in flight get their own write before the
+ *  returned promise settles. v0.4.0's doFlush snapshotted the buffer at
+ *  merge time but cleared it only AFTER the awaited writeStore, so
+ *  entries pushed during a slow write (a just-woken machine's storage
+ *  took seconds in the 2026-12-18 field log) were wiped by `buffer = []`
+ *  without ever being persisted — sweep.begin and net.settle vanished
+ *  that way. A failed write stops the loop instead of spinning: the
+ *  restored entries wait for the next trigger. */
 export async function flushDiag(): Promise<void> {
   if (flushing) return flushing;
-  flushing = doFlush().finally(() => {
-    flushing = null;
-  });
+  flushing = (async () => {
+    try {
+      let result = await doFlush();
+      // Drain: each 'ok' iteration persisted at least one entry, so the
+      // loop is finite. 'failed' breaks it — retrying immediately against
+      // a failing store would spin the worker.
+      while (result === 'ok' && buffer !== null && buffer.length > 0) {
+        result = await doFlush();
+      }
+    } finally {
+      flushing = null;
+    }
+  })();
   return flushing;
 }
 
-async function doFlush(): Promise<void> {
+/** One read-merge-write cycle. The buffer swap happens SYNCHRONOUSLY,
+ *  before the first await — that is the whole fix. */
+async function doFlush(): Promise<'empty' | 'ok' | 'failed'> {
+  if (buffer === null) return 'empty'; // nothing logged this SW life yet
+  if (buffer.length === 0) return 'empty'; // already durable
+  const pending = buffer;
+  buffer = [];
+  inFlight = pending;
   try {
-    if (buffer === null) return; // nothing logged this SW life yet
-    if (buffer.length === 0) return; // already durable
     // Merge: the store may hold entries from previous SW lives.
     const stored = await readStore();
-    const merged = cap([...stored, ...buffer]);
-    await writeStore(merged);
-    // The buffer's entries are now durable — start a fresh in-memory
-    // window. (Keeping `merged` here would double-count on the next read,
-    // since readers merge store + buffer.)
-    buffer = [];
+    await writeStore(cap([...stored, ...pending]));
+    inFlight = null;
+    // The pending entries are durable now. (Keeping them here would
+    // double-count on the next read, since readers merge store + live.)
+    return 'ok';
   } catch (err) {
+    // Write failed: restore the pending entries at the FRONT of the
+    // buffer (they are older than anything pushed after the swap) — the
+    // next trigger retries them. Nothing is lost, nothing duplicated.
+    buffer = pending.concat(buffer ?? []);
+    inFlight = null;
     console.debug('diag flush failed', err);
+    return 'failed';
   }
 }
 
-/** The persisted log, oldest first (bounded). */
+/** The persisted log, oldest first (bounded). Includes entries that are
+ *  mid-write right now (v0.4.1, field finding 2) — a report captured during
+ *  a slow write must still show the newest events. */
 export async function getDiagEntries(): Promise<DiagEntry[]> {
   try {
     const stored = await readStore();
-    if (buffer === null) return stored;
-    return cap([...stored, ...buffer]);
+    const live = [...(inFlight ?? []), ...(buffer ?? [])];
+    if (live.length === 0) return stored;
+    return cap([...stored, ...live]);
   } catch (err) {
     console.debug('diag read failed', err);
     return [];
@@ -126,7 +165,11 @@ export async function getDiagEntries(): Promise<DiagEntry[]> {
 /** Wipe the log (popup "Clear" button). */
 export async function clearDiagLog(): Promise<void> {
   try {
+    // A write in flight must land before the wipe, or its entries would
+    // resurrect the log after the remove (v0.4.1, field finding 2).
+    if (flushing) await flushing;
     buffer = [];
+    inFlight = null;
     await browser.storage.local.remove(DIAGLOG_KEY);
   } catch (err) {
     console.debug('diag clear failed', err);
