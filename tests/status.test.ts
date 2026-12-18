@@ -165,8 +165,11 @@ describe('collectStalled — F17/F18 (v0.4.0): picker-pending + incognito', () =
   });
 });
 
-describe('pickProbeTarget (F16, v0.4.0) — the resume probe target', () => {
-  it('prefers the oldest tracked interrupted download', () => {
+describe('pickProbeTarget (F16, v0.4.0; newest-first since v0.4.1) — the resume probe target', () => {
+  it('prefers the NEWEST tracked interrupted download — the one the user is looking at', () => {
+    // v0.4.1 (field finding 3): v0.4.0 sorted oldest-first, so the field
+    // probe's first press hit an ancient dead download instead of the
+    // seconds-old one the user meant.
     const state = emptyState();
     seedTrack(state, item({ id: 7, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 1000 }), NOW);
     seedTrack(state, item({ id: 8, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 5000 }), NOW);
@@ -178,14 +181,17 @@ describe('pickProbeTarget (F16, v0.4.0) — the resume probe target', () => {
       ],
       state,
     );
-    expect(got).toBe(8); // oldest startedAt first
+    expect(got).toBe(7); // newest startedAt first
   });
 
-  it('falls back to any interrupted download when none is tracked', () => {
+  it('falls back to the NEWEST interrupted download when none is tracked', () => {
     const state = emptyState();
     const got = pickProbeTarget(
       [
         item({ id: 5, state: 'in_progress' }),
+        // #10 is ancient history, #6 is the fresh failure — newest wins in
+        // the untracked tier too.
+        item({ id: 10, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 86_400_000 }),
         item({ id: 6, state: 'interrupted', reason: 'NETWORK_FAILED', startedAt: NOW - 60_000 }),
       ],
       state,
