@@ -38,8 +38,6 @@
         <ul id="attention-list" class="attention-list"></ul>
       </section>
 
-      <p id="profile" class="profile" hidden></p>
-
       <section class="stats">
         <div class="stat">
           <b id="stat-watching">–</b>
@@ -77,6 +75,12 @@
       </details>
 
       <button id="toggle" class="toggle" data-i18n="pauseWatchdog">Pause watchdog</button>
+
+      <!-- v0.4.1 (field finding 4): the profile line moved down here, next to
+           the other extension-level footer facts. Up top it read as a
+           statement about the CURRENT download; it is actually coverage
+           scoping for the whole extension. -->
+      <p id="profile" class="profile" hidden></p>
 
       <p class="hint" data-i18n="privacyHint">
         Runs entirely on this device. No host permissions, no accounts, no
