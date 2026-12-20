@@ -29,7 +29,11 @@ export const MAX_ATTEMPTS = 8;
 
 /**
  * Seconds to wait before ladder attempt k+1. Caps at 15 min so a long outage
- * keeps being retried for ~1h45m total before we surface a manual action.
+ * keeps being retried for a bounded span before we surface a manual action:
+ * with the defaults (90 s stall window, MAX_ATTEMPTS 8) that is 90 s plus
+ * the first seven entries below (30+60+120+240+480+900+900 s) — ≈47 min in
+ * the worst case. The final 900 s entry only applies once the attempt
+ * budget is raised past 8. tests/backoff.test.ts pins this arithmetic.
  */
 export const BACKOFF_SCHEDULE_SEC: readonly number[] = [
   30, 60, 120, 240, 480, 900, 900, 900,
