@@ -112,7 +112,8 @@ pretending to watch.
   surfaced to you, not bypassed (and never kicked while held).
 - **Bounded retries**: 8 attempts per no-progress window (configurable,
   1–20), resetting whenever the download makes progress again. Backoff
-  30 s → 15 min cap (~1 h 45 m of trying in the worst case). A replacement
+  30 s → 15 min cap (≈47 min of trying in the worst case: the 90 s stall
+  window plus the seven waits between the eight attempts). A replacement
   download inherits the attempts of the one it replaced, so restart loops
   converge too — and policy-class failures (403 on a re-download, security
   blocks) stop after one probe, not eight attempts.
