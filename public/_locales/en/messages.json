@@ -275,5 +275,38 @@
   },
   "reasonCrash": {
     "message": "The browser crashed mid-download."
+  },
+  "badgeSize": {
+    "message": "size-capped"
+  },
+  "hintSize": {
+    "message": "This file is over the auto-restart size cap (default 500 MB), so Unstall will not restart it from zero on its own — that could burn a metered connection. Restart it yourself if you want it from scratch."
+  },
+  "actionRestartFromZero": {
+    "message": "Restart from 0%"
+  },
+  "actionCopyCurl": {
+    "message": "Copy cURL"
+  },
+  "actionCopyAria": {
+    "message": "Copy aria2c"
+  },
+  "cliCopied": {
+    "message": "Copied!"
+  },
+  "cliCaveat": {
+    "message": "Works best for public or direct links — authenticated ones need cookies the command line does not have."
+  },
+  "optCapLabel": {
+    "message": "Auto-restart size cap (MB)"
+  },
+  "optCapHint": {
+    "message": "Files larger than this are never restarted from zero automatically — the popup shows a manual restart button instead. Set 0 to disable. Default 500."
+  },
+  "optTrickleLabel": {
+    "message": "Trickle floor (KB/s)"
+  },
+  "optTrickleHint": {
+    "message": "Above 0, a download moving slower than this for a full minute counts as stalled and gets the ladder (files under 5 MB are exempt). 0 keeps \"stalled\" meaning zero progress. Default 0."
   }
 }

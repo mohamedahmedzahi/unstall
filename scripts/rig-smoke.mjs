@@ -90,6 +90,68 @@ async function main() {
   const st = await (await fetch(`${BASE}/status`)).json();
   check('status endpoint returns array', Array.isArray(st));
 
+  // 8. I-5b (v0.7.0): rate-limit mode — 429 + Retry-After
+  const r8 = await fetch(`${BASE}/file?ratelimit=1&retryAfter=2&name=f.bin`);
+  check(
+    'ratelimit mode answers 429 with Retry-After',
+    r8.status === 429 && r8.headers.get('retry-after') === '2',
+    `status=${r8.status} retry-after=${r8.headers.get('retry-after')}`,
+  );
+
+  // 9. I-5b: Accept-Ranges: none — the honest no-resume server
+  const r9 = await fetch(`${BASE}/file?size=4096&rate=99999&noranges=1&name=g.bin`, {
+    headers: { Range: 'bytes=1000-' },
+  });
+  const b9 = Buffer.from(await r9.arrayBuffer());
+  check(
+    'noranges mode serves 200 with Accept-Ranges: none (no partial content)',
+    r9.status === 200 && r9.headers.get('accept-ranges') === 'none' && b9.length === 4096,
+    `status=${r9.status} accept-ranges=${r9.headers.get('accept-ranges')} bytes=${b9.length}`,
+  );
+
+  // 10. I-5b: heir403 — the first request serves, the second (no session
+  // context, exactly what a restart heir looks like) is refused
+  const heirUrl = `${BASE}/file?size=4096&rate=99999&stallAfter=99999999&heir403=1&name=h.bin`;
+  const r10a = await fetch(heirUrl);
+  const b10a = Buffer.from(await r10a.arrayBuffer());
+  const r10b = await fetch(heirUrl);
+  check(
+    'heir403 mode: first request serves, second is 403',
+    r10a.status === 200 && b10a.length === 4096 && r10b.status === 403,
+    `first=${r10a.status}/${b10a.length}B second=${r10b.status}`,
+  );
+
+  // 11. I-5b: killAt — the connection resets mid-body (NETWORK_FAILED in
+  // the browser, not a clean stall)
+  let killed = false;
+  let killedBytes = 0;
+  try {
+    const r11 = await fetch(
+      `${BASE}/file?size=65536&rate=99999&killAt=30000&stallAfter=99999999&name=i.bin`,
+    );
+    const b11 = Buffer.from(await r11.arrayBuffer());
+    killedBytes = b11.length;
+    killed = b11.length < 65536; // a short body without the reset is still a pass
+  } catch {
+    killed = true; // the reset aborts the body — exactly the point
+  }
+  check('killAt mode resets the connection mid-body', killed, `bytes=${killedBytes}`);
+
+  // 12. I-10: the trickle mode really throttles (scaled to run fast —
+  // 64 KB at 64 KB/s ≈ 1 s; the preset's 5 KB/s variant is for the browser)
+  const t0t = Date.now();
+  const b12 = Buffer.from(
+    await (
+      await fetch(`${BASE}/file?size=65536&rate=64&stallAfter=99999999&name=j.bin`)
+    ).arrayBuffer(),
+  );
+  const trickleElapsed = Date.now() - t0t;
+  check(
+    'trickle mode throttles (64 KB at 64 KB/s ≈ 750 ms of chunk cadence)',
+    b12.length === 65536 && trickleElapsed >= 700,
+    `elapsed=${trickleElapsed}ms bytes=${b12.length}`,
+  );
+
   const failed = results.filter((r) => !r).length;
   console.log(failed === 0 ? '\nALL RIG CHECKS PASSED' : `\n${failed} CHECKS FAILED`);
   srv.kill();

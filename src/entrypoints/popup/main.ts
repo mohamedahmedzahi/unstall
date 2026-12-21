@@ -1,5 +1,6 @@
 import { applyTranslations, t } from '../../core/i18n';
 import { isHeartbeatStale, isOfflineHold, isOfflineSuspect } from '../../core/heartbeat';
+import { aria2Command, curlCommand } from '../../core/cli';
 import { diagMarkdown } from '../../core/diaglog';
 import { logger } from '../../core/log';
 import { reasonKey } from '../../core/reasons';
@@ -22,6 +23,8 @@ function badgeLabel(item: StalledItem): string {
         return t('badgeScheme');
       case 'policy':
         return t('badgePolicy');
+      case 'size':
+        return t('badgeSize');
       default:
         return t('badgeNeedsUser');
     }
@@ -58,6 +61,8 @@ function hintFor(item: StalledItem): string | undefined {
         return t('hintScheme');
       case 'policy':
         return t('hintPolicy');
+      case 'size':
+        return t('hintSize');
       default:
         return undefined;
     }
@@ -92,6 +97,34 @@ function fmtAge(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return s === 0 ? `${m}m` : `${m}m ${s}s`;
+}
+
+/**
+ * I-8 (v0.7.0): one CLI copy button — copies the command, flashes
+ * "Copied!". The user's click is the consent: the URL goes to the
+ * clipboard only, never to storage (D16).
+ */
+function cliButton(
+  labelKey: 'actionCopyCurl' | 'actionCopyAria',
+  command: string,
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = 'source-link';
+  btn.textContent = t(labelKey);
+  btn.addEventListener('click', () => {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        btn.textContent = t('cliCopied');
+        window.setTimeout(() => {
+          btn.textContent = t(labelKey);
+        }, 1600);
+      } catch (err) {
+        log.error('CLI copy failed', err);
+      }
+    })();
+  });
+  return btn;
 }
 
 function render(): void {
@@ -230,6 +263,45 @@ function render(): void {
             void browser.tabs.create({ url: item.referrer });
           });
           li.append(open);
+        }
+        // I-11 (v0.7.0): the size-capped download's manual out — the
+        // user's explicit click overrides the cap once, through the same
+        // rails a ladder restart uses (the background owns the action).
+        if (item.status === 'needs-user' && item.reason === 'size') {
+          const restart = document.createElement('button');
+          restart.className = 'source-link';
+          restart.textContent = t('actionRestartFromZero');
+          restart.addEventListener('click', () => {
+            void (async () => {
+              try {
+                await browser.runtime.sendMessage({ type: 'unstall:force-restart', id: item.id });
+                await refresh();
+              } catch (err) {
+                log.error('force restart failed', err);
+              }
+            })();
+          });
+          li.append(restart);
+        }
+        // I-8 (v0.7.0): the CLI escape hatch — copy a resumable curl /
+        // aria2c line for the downloads the ladder can't (or shouldn't)
+        // fix. Offered on stalled, given-up and needs-user items only: a
+        // recovering or user-paused download is not a dead end.
+        if (
+          item.url &&
+          (item.status === 'stalled' || item.status === 'given-up' || item.status === 'needs-user')
+        ) {
+          const actions = document.createElement('span');
+          actions.className = 'cli-actions';
+          actions.append(
+            cliButton('actionCopyCurl', curlCommand(item.url, item.name)),
+            cliButton('actionCopyAria', aria2Command(item.url)),
+          );
+          li.append(actions);
+          const caveat = document.createElement('span');
+          caveat.className = 'hint-line';
+          caveat.textContent = t('cliCaveat');
+          li.append(caveat);
         }
         // I-2 (v0.6.0): the expanded per-download history, newest first.
         if (expandedTimelines.has(item.id)) {

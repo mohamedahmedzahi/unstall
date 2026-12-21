@@ -1,4 +1,5 @@
 import {
+  DEFAULT_RESTART_CAP_MB,
   DEFAULT_STALL_AFTER_SEC,
   MAX_ATTEMPTS,
   POLL_INTERVAL_MIN,
@@ -15,6 +16,11 @@ export const DEFAULT_SETTINGS: Settings = {
   maxAttempts: MAX_ATTEMPTS,
   experimentalRestart: false,
   autoRestart: true,
+  // I-10 (v0.7.0): the trickle floor is opt-in — zero keeps
+  // stall = zero-progress only.
+  trickleFloorKbps: 0,
+  // I-11 (v0.7.0): the auto-restart size cap. 500 MB default; 0 disables.
+  restartCapMb: DEFAULT_RESTART_CAP_MB,
 };
 
 /** Integer clamp with a fallback for values that are not usable at all. */
@@ -34,6 +40,11 @@ export async function getSettings(): Promise<Settings> {
   // D45: only an explicit false disables auto-restart; anything corrupted
   // (missing on pre-0.3.3 stores, non-boolean) falls back to ON.
   merged.autoRestart = merged.autoRestart !== false;
+  // I-10 (v0.7.0): the trickle floor — 0 (off) to 1024 KB/s; anything
+  // unreadable stays off (the conservative default).
+  merged.trickleFloorKbps = clampInt(merged.trickleFloorKbps ?? 0, 0, 1024, 0);
+  // I-11 (v0.7.0): the restart size cap — 0 (disabled) to 100 GB.
+  merged.restartCapMb = clampInt(merged.restartCapMb ?? DEFAULT_RESTART_CAP_MB, 0, 100_000, DEFAULT_RESTART_CAP_MB);
 
   // Debug knobs (test rig): invalid values fall back to "use the constant".
   if (merged.debugMaxAttempts !== undefined) {

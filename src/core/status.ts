@@ -1,5 +1,5 @@
 import { HEIR_GRACE_MS } from './constants';
-import { baseName, dangerClear } from './sampler';
+import { baseName, dangerClear, isOpaqueScheme } from './sampler';
 import type { DownloadItemView, Settings, StalledItem, WatchdogState } from './types';
 
 /**
@@ -25,6 +25,13 @@ export function collectStalled(
     const tracked = state.downloads[String(item.id)];
     if (!tracked) continue;
     const incognito = item.incognito === true ? { incognito: true } : {};
+    // I-8 (v0.7.0): plain http(s) links carry the URL for the popup's
+    // curl/aria2c escape hatch. Opaque schemes are page-tied — a CLI copy
+    // is useless there (F9), and in-memory-only means D16 still holds.
+    const withUrl =
+      item.url && !isOpaqueScheme(item.url)
+        ? { url: item.url }
+        : {};
     // F7 (v0.3.6): a Safe Browsing hold is attention-worthy the moment the
     // browser reports it — no stall window applies, because the fix IS a
     // user decision (accept or discard). Never auto-accept.
@@ -36,6 +43,7 @@ export function collectStalled(
         status: 'needs-user',
         reason: 'danger',
         ...incognito,
+        ...withUrl,
       });
       continue;
     }
@@ -60,6 +68,7 @@ export function collectStalled(
           status: 'needs-user',
           reason: tracked.handsOff,
           ...incognito,
+          ...withUrl,
           ...interrupt,
         });
         continue;
@@ -76,6 +85,7 @@ export function collectStalled(
         host: tracked.host,
         status,
         ...incognito,
+        ...withUrl,
         ...interrupt,
       });
       continue;
@@ -109,6 +119,7 @@ export function collectStalled(
       host: tracked.host,
       status,
       ...incognito,
+      ...withUrl,
     });
   }
   return stalled.reverse(); // most recently started downloads first

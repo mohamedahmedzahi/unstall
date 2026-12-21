@@ -121,6 +121,19 @@ export interface Settings {
    */
   debugMaxAttempts?: number;
   debugBackoffScheduleSec?: number[];
+  /**
+   * I-10 (v0.7.0): the zombie-trickle floor in KB/s — a download moving
+   * slower than this for a full minute counts as stalled (files under
+   * 5 MB are exempt). Opt-in: 0 (the default) keeps stall = zero-progress
+   * only, conservative about deliberately-throttled hosts.
+   */
+  trickleFloorKbps?: number;
+  /**
+   * I-11 (v0.7.0): files larger than this are never auto-restarted from
+   * zero (canResume=false + this size → hands-off with a manual restart
+   * button instead). 0 disables the cap. Default 500 MB.
+   */
+  restartCapMb?: number;
 }
 
 /** What the restart rung chose for a replacement download (F8, v0.3.6). */
@@ -194,10 +207,21 @@ export interface TrackedDownload {
   heir?: HeirInfo;
   /**
    * Why this download was handed back to the user instead of being given
-   * up on budget: 'policy' (F12) or 'scheme' (F9). Set once, then the
-   * popup surfaces the reason; no further ladder attempts either way.
+   * up on budget: 'policy' (F12), 'scheme' (F9) or 'size' (I-11, v0.7.0 —
+   * over the restart size cap). Set once, then the popup surfaces the
+   * reason; no further ladder attempts either way. 'size' is the only one
+   * with an escape hatch: the popup's manual restart button.
    */
-  handsOff?: 'policy' | 'scheme';
+  handsOff?: 'policy' | 'scheme' | 'size';
+  /**
+   * I-10 (v0.7.0): the rolling rate-measurement anchor — when this window
+   * is TRICKLE_WINDOW_MS old, decide() compares the byte delta against the
+   * trickle floor. Rolled forward whenever the rate is healthy (or no
+   * window exists yet); frozen while a trickle verdict is acting, so the
+   * ladder converges to give-up instead of being reset by slow progress.
+   */
+  rateWindowAt?: number;
+  rateWindowBytes?: number;
 }
 
 /** Circuit-breaker bookkeeping for one host. */
@@ -284,11 +308,20 @@ export interface StalledItem {
   /**
    * When status is 'needs-user': why Unstall stepped aside — 'danger' (F7:
    * Safe Browsing hold), 'scheme' (F9: blob/data download), 'policy' (F12:
-   * forbidden / security block). Rendered as the pill label + hint.
+   * forbidden / security block) or 'size' (I-11, v0.7.0: over the restart
+   * cap). Rendered as the pill label + hint.
    */
-  reason?: 'danger' | 'scheme' | 'policy';
+  reason?: 'danger' | 'scheme' | 'policy' | 'size';
   /** true when the download lives in a private/incognito window (F18). */
   incognito?: boolean;
+  /**
+   * The download's URL, attached whenever it is a plain http(s) link
+   * (I-8, v0.7.0) — the popup offers curl/aria2c copy actions for
+   * stalled and handed-off downloads. blob:/data:/filesystem: links are
+   * page-tied and never carry it. In-memory only, exactly like the
+   * referrer: sent to the popup, never persisted (D16).
+   */
+  url?: string;
   /**
    * The raw interrupt reason, set while the item is interrupted (I-1,
    * v0.6.0). The popup translates it through reasonKey(); codes outside

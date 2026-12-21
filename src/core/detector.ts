@@ -1,4 +1,12 @@
-import { HEIR_GRACE_MS, KICK_STALE_MS, MAX_ATTEMPTS, RUNG3_AFTER_ATTEMPTS } from './constants';
+import {
+  DEFAULT_RESTART_CAP_MB,
+  HEIR_GRACE_MS,
+  KICK_STALE_MS,
+  MAX_ATTEMPTS,
+  RUNG3_AFTER_ATTEMPTS,
+  TRICKLE_MIN_FILE_BYTES,
+  TRICKLE_WINDOW_MS,
+} from './constants';
 import { domainBlocked } from './circuit';
 import { classifyInterrupt, dangerClear, isOpaqueScheme, policyAttemptCap } from './sampler';
 import type {
@@ -14,12 +22,17 @@ export type LadderTrigger = 'paused' | 'stalled' | 'interrupted';
 export type Verdict =
   | { kind: 'untracked'; why: 'gone' | 'complete' | 'user-canceled' }
   | { kind: 'ignore'; why: string }
-  | { kind: 'progress'; bytes: number }
+  | { kind: 'progress'; bytes: number; /**
+     * I-10 (v0.7.0): true when the trickle-rate anchor must be rolled to
+     * (now, bytes) — no window yet, the window expired with a healthy
+     * rate, or the byte counter went backwards (stale window). Applied
+     * by the caller, which owns mutations; decide stays pure.
+     */ rollRateWindow?: boolean }
   | { kind: 'waiting-stall'; msLeft: number }
   | { kind: 'waiting-backoff'; msLeft: number }
   | { kind: 'act'; action: LadderAction; trigger: LadderTrigger }
   | { kind: 'give-up' }
-  | { kind: 'hands-off'; reason: 'policy' | 'scheme' };
+  | { kind: 'hands-off'; reason: 'policy' | 'scheme' | 'size' };
 
 export interface DecideInput {
   tracked: TrackedDownload;
@@ -100,6 +113,14 @@ export function decide(input: DecideInput): Verdict {
     const restartAllowed = settings.autoRestart || settings.experimentalRestart;
     const resumeIsDeadEnd = item.canResume === false || tracked.escalate === true;
     if (restartAllowed && resumeIsDeadEnd) {
+      // I-11 (v0.7.0): the size guardrail. Restarting from zero is the
+      // ladder's most expensive act — partial bytes lost, and on a metered
+      // connection a multi-GB surprise. Past the cap the ladder hands the
+      // decision to the user; the popup's manual restart button is the
+      // deliberate override.
+      if (exceedsRestartCap(item, settings)) {
+        return { kind: 'hands-off', reason: 'size' };
+      }
       return attemptGate(settings, tracked, now, 'restart', 'interrupted');
     }
     return attemptGate(settings, tracked, now, 'resume', 'interrupted');
@@ -122,9 +143,29 @@ export function decide(input: DecideInput): Verdict {
     return attemptGate(settings, tracked, now, 'resume', 'paused');
   }
 
-  // In progress: any forward progress resets the attempt window (D12).
+  // In progress: any forward progress resets the attempt window (D12) —
+  // except when the trickle floor says the "progress" is a zombie crawl
+  // (I-10, v0.7.0): then it is a stall verdict with the same rails.
   if (item.bytesReceived > tracked.lastBytes) {
-    return { kind: 'progress', bytes: item.bytesReceived };
+    if (trickleDue(tracked, item, settings, now)) {
+      return attemptGate(
+        settings,
+        tracked,
+        now,
+        actionFor(tracked, settings, item, input.isFirefox === true),
+        'stalled',
+      );
+    }
+    return {
+      kind: 'progress',
+      bytes: item.bytesReceived,
+      // Roll the anchor when the window expired healthy (or never existed,
+      // or the byte counter regressed — a stale window from a by-ID probe).
+      rollRateWindow:
+        tracked.rateWindowAt === undefined ||
+        now - tracked.rateWindowAt >= TRICKLE_WINDOW_MS ||
+        item.bytesReceived < (tracked.rateWindowBytes ?? item.bytesReceived),
+    };
   }
 
   // F13 (v0.3.6): heir grace. A freshly restarted download sits at 0 B/s
@@ -142,13 +183,14 @@ export function decide(input: DecideInput): Verdict {
   if (msLeft > 0) return { kind: 'waiting-stall', msLeft };
 
     // Stalled. Escalate the ladder within the attempt budget.
-    return attemptGate(
-      settings,
-      tracked,
-      now,
-      actionFor(tracked, settings, item, input.isFirefox === true),
-      'stalled',
-    );
+    const stalledAction = actionFor(tracked, settings, item, input.isFirefox === true);
+    // I-11 (v0.7.0): the size guardrail also bounds the stalled-side
+    // restart rungs (escalate / experimental / Firefox 0-byte) — a from-zero
+    // restart of an over-cap file is the user's call, never ours.
+    if (stalledAction === 'restart' && exceedsRestartCap(item, settings)) {
+      return { kind: 'hands-off', reason: 'size' };
+    }
+    return attemptGate(settings, tracked, now, stalledAction, 'stalled');
 }
 
 /**
@@ -222,4 +264,46 @@ function attemptGate(
     return { kind: 'waiting-backoff', msLeft: tracked.nextAttemptAt - now };
   }
   return { kind: 'act', action, trigger };
+}
+
+/**
+ * I-10 (v0.7.0): the zombie-trickle test — a download whose bytes DO move,
+ * but slower than the opt-in floor, sustained over a full TRICKLE_WINDOW_MS.
+ * Opt-in (floor 0 = off), files under 5 MB exempt, and only a POSITIVE rate
+ * qualifies: zero-progress is the classic stall path's job, and a negative
+ * delta means the anchor is stale (byte counter regression). The anchor is
+ * NOT rolled here — a trickle verdict freezes it so the attempt budget
+ * converges instead of being reset by the very progress it is judging
+ * (D12's reset only fires on the healthy 'progress' verdict).
+ */
+function trickleDue(
+  tracked: TrackedDownload,
+  item: DownloadItemView,
+  settings: Settings,
+  now: number,
+): boolean {
+  const floor = settings.trickleFloorKbps ?? 0;
+  if (floor <= 0) return false;
+  if (tracked.rateWindowAt === undefined || tracked.rateWindowBytes === undefined) {
+    return false; // no anchor yet — the caller initializes one
+  }
+  if (now - tracked.rateWindowAt < TRICKLE_WINDOW_MS) return false;
+  const size = item.totalBytes > 0 ? item.totalBytes : item.bytesReceived;
+  if (size < TRICKLE_MIN_FILE_BYTES) return false; // small files: not worth the fight
+  const rateBps =
+    ((item.bytesReceived - tracked.rateWindowBytes) * 1000) / (now - tracked.rateWindowAt);
+  return rateBps > 0 && rateBps < floor * 1024;
+}
+
+/**
+ * I-11 (v0.7.0): is this download over the auto-restart size cap? The size
+ * is the browser-reported total; unknown totals (-1 chunked) fall back to
+ * the bytes already received — a file that already pulled more than the
+ * cap is certainly big enough for the guardrail to matter.
+ */
+function exceedsRestartCap(item: DownloadItemView, settings: Settings): boolean {
+  const cap = settings.restartCapMb ?? DEFAULT_RESTART_CAP_MB;
+  if (cap <= 0) return false; // 0 = disabled
+  const size = item.totalBytes > 0 ? item.totalBytes : item.bytesReceived;
+  return size > cap * 1024 * 1024;
 }

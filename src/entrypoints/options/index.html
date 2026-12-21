@@ -74,6 +74,19 @@
           </span>
           <input id="opt-autorestart" type="checkbox" class="switch" checked />
         </label>
+
+        <!-- I-11 (v0.7.0): the auto-restart size cap. -->
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optCapLabel">Auto-restart size cap (MB)</b>
+            <small data-i18n="optCapHint">
+              Files larger than this are never restarted from zero
+              automatically — the popup shows a manual restart button
+              instead. Set 0 to disable. Default 500.
+            </small>
+          </span>
+          <input id="opt-cap" type="number" min="0" max="100000" step="50" value="500" />
+        </label>
       </section>
 
       <section class="group">
@@ -88,6 +101,19 @@
             </small>
           </span>
           <input id="opt-restart" type="checkbox" class="switch danger" />
+        </label>
+
+        <!-- I-10 (v0.7.0): the opt-in zombie-trickle floor. -->
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optTrickleLabel">Trickle floor (KB/s)</b>
+            <small data-i18n="optTrickleHint">
+              Above 0, a download moving slower than this for a full minute
+              counts as stalled and gets the ladder (files under 5 MB are
+              exempt). 0 keeps "stalled" meaning zero progress. Default 0.
+            </small>
+          </span>
+          <input id="opt-trickle" type="number" min="0" max="1024" step="1" value="0" />
         </label>
       </section>
 

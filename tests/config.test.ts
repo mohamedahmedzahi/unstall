@@ -79,4 +79,25 @@ describe('settings guardrails', () => {
     expect(ok.debugMaxAttempts).toBe(3);
     expect(ok.debugBackoffScheduleSec).toEqual([5, 10]);
   });
+
+  it('fills the v0.7.0 fields from defaults for older stores, clamps garbage (I-10/I-11)', async () => {
+    // a pre-0.7.0 store has neither field
+    const legacy = { enabled: true, stallAfterSec: 45, experimentalRestart: false };
+    store.set(SETTINGS_KEY, legacy);
+    const s = await getSettings();
+    expect(s.trickleFloorKbps).toBe(0); // off — the conservative default
+    expect(s.restartCapMb).toBe(DEFAULT_SETTINGS.restartCapMb);
+
+    // out-of-range values fall back (never hyperactive): 9999 → off, -5 → default
+    await saveSettings({ ...DEFAULT_SETTINGS, trickleFloorKbps: 9999, restartCapMb: -5 });
+    const clamped = await getSettings();
+    expect(clamped.trickleFloorKbps).toBe(0);
+    expect(clamped.restartCapMb).toBe(DEFAULT_SETTINGS.restartCapMb);
+
+    // valid values survive the round trip
+    await saveSettings({ ...DEFAULT_SETTINGS, trickleFloorKbps: 10, restartCapMb: 2000 });
+    const ok = await getSettings();
+    expect(ok.trickleFloorKbps).toBe(10);
+    expect(ok.restartCapMb).toBe(2000);
+  });
 });

@@ -258,3 +258,33 @@ describe('collectStalled — I-1/I-7 (v0.6.0): plain-English reason + the 403 so
     expect(got[0]!.interruptReason).toBeUndefined();
   });
 });
+
+describe('collectStalled — I-8 (v0.7.0): the CLI-escape URL', () => {
+  it('plain http(s) items carry the URL; page-tied schemes never do', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'NETWORK_FAILED' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const got = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_FAILED' })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(got[0]!.url).toBe('https://cdn.example/f.zip');
+
+    const blobUrl = 'blob:https://example.com/uuid';
+    const blobState = stateWith(
+      item({ state: 'interrupted', reason: 'NETWORK_FAILED', url: blobUrl }),
+      (t) => {
+        t.lastProgressAt = NOW - 2 * SEC;
+      },
+    );
+    const blob = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_FAILED', url: blobUrl })],
+      blobState,
+      settings(),
+      NOW,
+    );
+    expect(blob[0]!.url).toBeUndefined();
+  });
+});
