@@ -3,6 +3,7 @@ import { DIAGLOG_KEY, DIAGLOG_MAX_ENTRIES } from '../src/core/constants';
 import { DEFAULT_SETTINGS } from '../src/core/config';
 import { emptyState, seedTrack } from '../src/core/state';
 import { renderDiagReport } from '../src/core/diaglog';
+import { diagMarkdown } from '../src/core/diaglog';
 import type { DiagEntry, DownloadItemView } from '../src/core/types';
 
 /** Minimal storage.local stub — a plain in-memory map (config.test.ts style). */
@@ -248,5 +249,41 @@ describe('v0.4.1 (field finding 2) — atomic buffer swap: no lost updates', () 
     await diaglog.clearDiagLog(); // waits for the write, THEN removes
     expect(store.has(DIAGLOG_KEY)).toBe(false);
     expect(await diaglog.getDiagEntries()).toEqual([]);
+  });
+});
+
+describe('diagMarkdown — I-3 (v0.6.0): the Save .md rendering', () => {
+  it('renders the header and every entry, keeping RAW interrupt codes', () => {
+    const md = diagMarkdown({
+      version: '0.6.0',
+      generatedAt: Date.parse('2026-12-21T12:00:00Z'),
+      entries: [
+        {
+          t: Date.parse('2026-12-21T11:59:00Z'),
+          level: 'info',
+          event: 'sw.start',
+          data: { version: '0.6.0' },
+        },
+        {
+          t: Date.parse('2026-12-21T11:59:30Z'),
+          level: 'warn',
+          event: 'dl.act',
+          data: { id: 12, reason: 'NETWORK_FAILED', ok: false },
+        },
+      ],
+      report: 'plain text',
+    });
+    expect(md).toContain('# Unstall diagnostics');
+    expect(md).toContain('- version: v0.6.0');
+    expect(md).toContain('## Events');
+    expect(md).toContain('`dl.act`');
+    // I-1: the translated reasons live in the popup only — files keep the
+    // raw code (deterministic, diffable, search-friendly).
+    expect(md).toContain('reason=NETWORK_FAILED');
+  });
+
+  it('says so when nothing is logged', () => {
+    const md = diagMarkdown({ version: '0.6.0', generatedAt: 0, entries: [], report: '' });
+    expect(md).toContain('_Nothing logged yet._');
   });
 });

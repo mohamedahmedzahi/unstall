@@ -205,3 +205,56 @@ describe('pickProbeTarget (F16, v0.4.0; newest-first since v0.4.1) — the resum
     expect(pickProbeTarget([], state)).toBeUndefined();
   });
 });
+
+describe('collectStalled — I-1/I-7 (v0.6.0): plain-English reason + the 403 source-page out', () => {
+  it('interrupted items carry the raw interrupt reason for the popup to translate', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'NETWORK_TIMEOUT' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const got = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_TIMEOUT' })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(got[0]!.interruptReason).toBe('NETWORK_TIMEOUT');
+  });
+
+  it('a SERVER_FORBIDDEN with a known referrer carries it — the popup offers the source page', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'SERVER_FORBIDDEN' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+      t.handsOff = 'policy';
+    });
+    const got = collectStalled(
+      [item({ state: 'interrupted', reason: 'SERVER_FORBIDDEN', referrer: 'https://example.com/dl' })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(got[0]!.status).toBe('needs-user');
+    expect(got[0]!.interruptReason).toBe('SERVER_FORBIDDEN');
+    expect(got[0]!.referrer).toBe('https://example.com/dl');
+  });
+
+  it('any other reason never carries a referrer — the action is 403-specific (I-7)', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'NETWORK_FAILED' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const got = collectStalled(
+      [item({ state: 'interrupted', reason: 'NETWORK_FAILED', referrer: 'https://example.com/dl' })],
+      state,
+      settings(),
+      NOW,
+    );
+    expect(got[0]!.interruptReason).toBe('NETWORK_FAILED');
+    expect(got[0]!.referrer).toBeUndefined();
+  });
+
+  it('no reason reported → no interruptReason field', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: '' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const got = collectStalled([item({ state: 'interrupted', reason: '' })], state, settings(), NOW);
+    expect(got[0]!.interruptReason).toBeUndefined();
+  });
+});

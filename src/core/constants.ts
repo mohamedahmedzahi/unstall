@@ -137,6 +137,25 @@ export const NOTE_OFFLINE_HOLD = 'offline-hold';
 export const NOTE_OFFLINE_SUSPECT = 'offline-suspect';
 
 /**
+ * I-7 (v0.6.0): a USER_CANCELED arriving within this span of the
+ * download's start is logged as an "instant cancel" hint — most often a
+ * Save-As dialog losing focus, not a deliberate cancel of a file someone
+ * waited for. The hint is phrased as help, never an accusation, and our
+ * own restarts are exempt (their instant cancels are picker dismissals,
+ * F13).
+ */
+export const INSTANT_CANCEL_MS = 300;
+
+/**
+ * I-3 (v0.6.0): every file Unstall writes itself (the diagnostics export)
+ * uses this filename prefix — both the export name and the Firefox-side
+ * self-recognition signal (Chrome recognizes its own downloads via
+ * byExtensionId; Firefox never reports that field, so the prefix is the
+ * portable half). The watchdog never watches a download carrying either.
+ */
+export const DIAGNOSTICS_FILENAME_PREFIX = 'unstall-diagnostics-';
+
+/**
  * F10 (v0.3.6): after the offline → online transition (or a wake from
  * sleep), the first ladder act waits this long. A freshly reconnected
  * network is not a working network: DHCP/DNS/route state still settles,

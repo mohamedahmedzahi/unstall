@@ -3,6 +3,34 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.6.0 — 2026-12-21 — diagnostics & trust (plain language, timelines, exports)
+
+The four v0.6.0 items from the improvements engagement — no new
+permissions, no new logging, no new storage:
+
+- **Failure reasons in plain language.** Interrupt reasons render as
+  "The disk is full", "The server refused the request (403)"… (English
+  and French) instead of raw enum codes like `FILE_NO_SPACE` — in the
+  attention list, the per-download timelines and the diagnostics list.
+  The copyable report and the file exports keep the raw code for diffs
+  and bug reports.
+- **A per-download timeline.** Every attention item gets a ▸ toggle that
+  expands that download's own event history, filtered from the existing
+  diagnostics ring (no new logging, no new storage).
+- **The report as a file.** "Save .json" / "Save .md" next to Copy — the
+  same redacted content (hosts only, never URLs or filenames), saved
+  through the browser's own download flow. The watchdog recognizes its
+  own file (`byExtensionId` on Chrome — the field's real, initiator
+  semantics; the reserved filename prefix everywhere) and never watches
+  itself.
+- **Recovery hints for the two dead ends with a human fix.** A 403 whose
+  source page is known gets an "Open the page that started it" action
+  (`tabs.create` — no permission). A download canceled within 300 ms of
+  starting is explained in the diagnostics — a save dialog losing focus,
+  phrased as a hint, never an accusation (Unstall's own restarts are
+  exempt).
+- Tests: 218 (was 207); tsc clean; Chromium + Firefox builds green.
+
 ## 0.5.0 — 2026-12-21 — reliability hardening (the improvements engagement)
 
 Four fixes from the AI Mode improvements audit (independently re-verified

@@ -236,6 +236,33 @@ export function renderDiagReport(
   return lines.join('\n');
 }
 
+/**
+ * I-3 (v0.6.0): the Markdown flavor of the report — what "Save .md"
+ * writes. Same content discipline as the text report (hosts only, never
+ * URLs or filenames, D16) and same raw interrupt codes (deterministic,
+ * diffable, search-friendly) — the translated reasons live in the popup
+ * only. Pure function of its input so it is unit-testable.
+ */
+export function diagMarkdown(report: DiagReport): string {
+  const lines: string[] = [];
+  lines.push('# Unstall diagnostics');
+  lines.push('');
+  lines.push(`- version: v${report.version}`);
+  lines.push(`- generated: ${iso(report.generatedAt)}`);
+  lines.push(`- entries: ${report.entries.length}`);
+  lines.push('');
+  lines.push('## Events');
+  lines.push('');
+  if (report.entries.length === 0) {
+    lines.push('_Nothing logged yet._');
+  } else {
+    for (const e of report.entries) {
+      lines.push(`- \`${iso(e.t)}\` **${e.level}** \`${e.event}\`${fmtData(e.data)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 /** Assemble the DiagReport payload the popup asks for. */
 export async function buildDiagReport(
   version: string,

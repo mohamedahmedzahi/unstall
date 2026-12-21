@@ -1,6 +1,8 @@
 import { applyTranslations, t } from '../../core/i18n';
 import { isHeartbeatStale, isOfflineHold, isOfflineSuspect } from '../../core/heartbeat';
+import { diagMarkdown } from '../../core/diaglog';
 import { logger } from '../../core/log';
+import { reasonKey } from '../../core/reasons';
 import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../core/types';
 
 const log = logger('popup');
@@ -62,11 +64,23 @@ function hintFor(item: StalledItem): string | undefined {
   }
   if (item.status === 'picker-pending') return t('hintPicker');
   if (item.status === 'paused-by-you') return t('hintPausedByYou');
+  // I-1 (v0.6.0): interrupted items carry their reason in the user's
+  // language — the one line that answers "why is it dead". Unmapped codes
+  // display raw (never a blank, never a guess); the copyable report keeps
+  // the raw code for diffing and searching.
+  if (item.interruptReason) {
+    const key = reasonKey(item.interruptReason);
+    return key ? t(key) : item.interruptReason;
+  }
   return undefined;
 }
 
 let report: StatusReport | null = null;
 let diagReport: DiagReport | null = null;
+
+/** I-2 (v0.6.0): which attention items have their timeline expanded —
+ *  the rows are rebuilt on every render, so the state lives here. */
+const expandedTimelines = new Set<number>();
 
 function el(id: string): HTMLElement | null {
   return document.getElementById(id);
@@ -178,6 +192,22 @@ function render(): void {
           incognito.textContent = t('badgeIncognito');
           row.append(incognito);
         }
+        // I-2 (v0.6.0): the per-download timeline toggle — expands the
+        // existing diag ring filtered to this download's id (no new
+        // logging, no new storage).
+        const chevron = document.createElement('button');
+        chevron.className = `timeline-toggle${expandedTimelines.has(item.id) ? ' open' : ''}`;
+        chevron.textContent = '▸';
+        chevron.setAttribute('aria-label', t('timelineToggle'));
+        chevron.addEventListener('click', () => {
+          if (expandedTimelines.has(item.id)) expandedTimelines.delete(item.id);
+          else {
+            expandedTimelines.add(item.id);
+            if (!diagReport) void loadDiag(); // lazy — the timeline reads it
+          }
+          render();
+        });
+        row.append(chevron);
         li.append(row);
         // F17 (v0.4.0): the one-line guidance for states where a human
         // action changes the outcome (what happened / what Unstall did /
@@ -188,6 +218,44 @@ function render(): void {
           hintEl.className = 'hint-line';
           hintEl.textContent = hint;
           li.append(hintEl);
+        }
+        // I-7 (v0.6.0): a 403 whose source page is known gets the
+        // one-click out — open the page that started the download
+        // (tabs.create needs no permission).
+        if (item.referrer) {
+          const open = document.createElement('button');
+          open.className = 'source-link';
+          open.textContent = t('actionOpenSource');
+          open.addEventListener('click', () => {
+            void browser.tabs.create({ url: item.referrer });
+          });
+          li.append(open);
+        }
+        // I-2 (v0.6.0): the expanded per-download history, newest first.
+        if (expandedTimelines.has(item.id)) {
+          const timeline = document.createElement('ul');
+          timeline.className = 'timeline';
+          const events = (diagReport?.entries ?? [])
+            .filter((e) => {
+              const data = e.data as Record<string, unknown> | undefined;
+              return data !== undefined && data.id === item.id;
+            })
+            .slice(-12)
+            .reverse();
+          if (events.length === 0) {
+            const empty = document.createElement('li');
+            empty.className = 'timeline-empty';
+            empty.textContent = t('timelineEmpty');
+            timeline.append(empty);
+          } else {
+            for (const e of events) {
+              const entry = document.createElement('li');
+              entry.textContent = fmtDiagEntry(e);
+              entry.title = fmtDiagEntry(e);
+              timeline.append(entry);
+            }
+          }
+          li.append(timeline);
         }
         list.append(li);
       }
@@ -248,7 +316,17 @@ function fmtDiagEntry(e: DiagEntry): string {
     ? ' ' +
       Object.entries(e.data)
         .filter(([k]) => k !== 'host' || e.event.startsWith('dl.'))
-        .map(([k, v]) => `${k}=${typeof v === 'string' ? v : String(v)}`)
+        .map(([k, v]) => {
+          // I-1 (v0.6.0): interrupt reasons render in the user's language
+          // in the LIVE views (attention hints + timelines + this list);
+          // the copyable report and the file exports keep the raw,
+          // diffable code.
+          if (k === 'reason' && typeof v === 'string') {
+            const key = reasonKey(v);
+            return `${k}=${key ? t(key) : v}`;
+          }
+          return `${k}=${typeof v === 'string' ? v : String(v)}`;
+        })
         .join(' ')
     : '';
   return `${time} ${e.level} ${e.event}${data}`;
@@ -270,6 +348,14 @@ function renderDiag(): void {
     const li = document.createElement('li');
     li.textContent = fmtDiagEntry(e);
     li.title = fmtDiagEntry(e);
+    // I-7 (v0.6.0): the instant-cancel entry carries its own hint line —
+    // an explanation of the usual cause, never an accusation.
+    if (e.event === 'dl.instant-cancel') {
+      const hint = document.createElement('span');
+      hint.className = 'diag-hint';
+      hint.textContent = t('hintInstantCancel');
+      li.append(hint);
+    }
     list.append(li);
   }
 }
@@ -322,6 +408,58 @@ document.getElementById('diag-clear')?.addEventListener('click', () => {
     }
   })();
 });
+
+// --- I-3 (v0.6.0): save the report as a file --------------------------------
+
+/**
+ * "Save .json" / "Save .md": fetch a fresh report (so the file holds
+ * everything up to this second), turn it into a Blob URL and hand it to
+ * downloads.download() — the browser saves it like any other download.
+ * The watchdog recognizes its own file (byExtensionId on Chrome, the
+ * reserved filename prefix everywhere) and never watches it.
+ */
+function exportDiag(buttonId: string, format: 'json' | 'md'): void {
+  void (async () => {
+    const button = document.getElementById(buttonId);
+    try {
+      diagReport = (await browser.runtime.sendMessage({ type: 'unstall:diaglog' })) as DiagReport;
+      renderDiag();
+      const date = new Date().toISOString().slice(0, 10);
+      const text =
+        format === 'json' ? JSON.stringify(diagReport, null, 2) : diagMarkdown(diagReport);
+      const blob = new Blob([text], {
+        type: format === 'json' ? 'application/json' : 'text/markdown',
+      });
+      const url = URL.createObjectURL(blob);
+      try {
+        await browser.downloads.download({
+          url,
+          filename: `unstall-diagnostics-${date}.${format}`,
+        });
+      } finally {
+        // The download call captures the URL synchronously; revoke late so
+        // a slow save cannot fail. If the popup dies first, the URL dies
+        // with its document — nothing leaks.
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+      if (button) {
+        button.textContent = t('diagSaved');
+        window.setTimeout(() => {
+          button.textContent = t(format === 'json' ? 'diagSaveJson' : 'diagSaveMd');
+        }, 1600);
+      }
+    } catch (err) {
+      log.error(`save diagnostics (${format}) failed`, err);
+    }
+  })();
+}
+
+document.getElementById('diag-save-json')?.addEventListener('click', () =>
+  exportDiag('diag-save-json', 'json'),
+);
+document.getElementById('diag-save-md')?.addEventListener('click', () =>
+  exportDiag('diag-save-md', 'md'),
+);
 
 // --- F16 (v0.4.0): the resume probe — A8 field test kit ------------------
 

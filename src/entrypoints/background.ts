@@ -50,6 +50,8 @@ import type {
 } from '../core/types';
 import {
   clockJumpMs,
+  DIAGNOSTICS_FILENAME_PREFIX,
+  INSTANT_CANCEL_MS,
   MAX_ATTEMPTS,
   NOTE_OFFLINE_SUSPECT,
   OFFLINE_WAKE_MS,
@@ -976,11 +978,28 @@ export default defineBackground(() => {
     }
   }
 
+  /**
+   * I-3 (v0.6.0): is this download one Unstall itself created (the
+   * diagnostics export)? Chrome: byExtensionId === runtime.id — the
+   * field's real semantics, the extension that INITIATED the download
+   * (M-3: initiator, never the canceller). Firefox: the reserved
+   * filename prefix (the field never reports a value there). The
+   * watchdog never watches itself.
+   */
+  function isOwnDownload(view: DownloadItemView): boolean {
+    if (view.byExtensionId === browser.runtime.id) return true;
+    return (view.filename ?? '').startsWith(DIAGNOSTICS_FILENAME_PREFIX);
+  }
+
   /** onCreated body (D51): seed new in-progress downloads into the state. */
   async function seedIfNew(item: any): Promise<void> {
     try {
       const view = toView(item);
       if (view.state !== 'in_progress') return;
+      // I-3 (v0.6.0): our own diagnostics export is not a download to
+      // watch — seeding it would only pollute the attention list (and
+      // the badge) with the very file the user just saved.
+      if (isOwnDownload(view)) return;
       const state = await loadState();
       if (!state.downloads[String(view.id)]) {
         const tracked = seedTrack(state, view, Date.now());
@@ -1145,6 +1164,23 @@ export default defineBackground(() => {
           cls,
         });
         if (cls === 'user') {
+          // I-7 (v0.6.0): a USER_CANCELED within INSTANT_CANCEL_MS of the
+          // download's start is logged as a HINT — most often the Save-As
+          // dialog losing focus, not a deliberate cancel of a file someone
+          // waited for. Our own restarts are exempt (their instant cancels
+          // are picker dismissals, F13); the exclusion runs on our own
+          // bookkeeping (heir + restartHeirs), which is cross-browser.
+          const ageMs =
+            item && item.startedAt !== undefined ? Date.now() - item.startedAt : undefined;
+          if (
+            item?.reason === 'USER_CANCELED' &&
+            ageMs !== undefined &&
+            ageMs <= INSTANT_CANCEL_MS &&
+            !restartHeirs.has(numericId) &&
+            tracked.heir === undefined
+          ) {
+            diag('info', 'dl.instant-cancel', { id: numericId, host: tracked.host, ageMs });
+          }
           delete state.downloads[id];
           await saveState(state);
           diag('info', 'dl.user-canceled', { id: numericId });

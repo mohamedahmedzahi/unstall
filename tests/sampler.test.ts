@@ -394,3 +394,25 @@ describe('filterRelevant — F20 (v0.4.0): adoption anchored on failure time', (
     expect(filterRelevant([dead({})], new Set<number>(), NOW)).toEqual([]);
   });
 });
+
+describe('toView — I-3/I-4 (v0.5.0/v0.6.0): referrer + byExtensionId', () => {
+  it('carries the referrer through when the browser reports it (I-4)', () => {
+    expect(
+      toView({ id: 1, referrer: 'https://example.com/page', state: 'in_progress', paused: false })
+        .referrer,
+    ).toBe('https://example.com/page');
+    expect(toView({ id: 1, state: 'in_progress', paused: false }).referrer).toBeUndefined();
+  });
+
+  it('carries byExtensionId — the initiator field, for recognizing our own export (I-3, M-3)', () => {
+    expect(
+      toView({ id: 1, byExtensionId: 'ext@id', state: 'in_progress', paused: false })
+        .byExtensionId,
+    ).toBe('ext@id');
+    // Firefox never reports the field; junk stays undefined — never a guess.
+    expect(
+      toView({ id: 1, byExtensionId: 42, state: 'in_progress', paused: false }).byExtensionId,
+    ).toBeUndefined();
+    expect(toView({ id: 1, state: 'in_progress', paused: false }).byExtensionId).toBeUndefined();
+  });
+});
