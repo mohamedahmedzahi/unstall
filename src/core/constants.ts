@@ -104,6 +104,18 @@ export const PRUNE_AFTER_MISS_TICKS = 3;
 export const OFFLINE_WAKE_MS = 30_000;
 
 /**
+ * I-6 (v0.5.0): the stuck-false guard for the offline hold (D12).
+ * navigator.onLine can report false for hours on machines whose VPN or
+ * virtual adapters confuse the signal while the network actually works
+ * (Chromium 338514113 and 586850604; SO 47457357) — a hold that trusts
+ * it blindly freezes the ladder forever. After this long a continuous
+ * "offline" with downloads still tracked, the tick stops trusting the
+ * signal: retries continue, the popup says why, and a genuine recovery
+ * (onLine true again) re-arms the hold for the next outage.
+ */
+export const OFFLINE_SUSPECT_MS = 10 * 60 * 1000;
+
+/**
  * v0.4.1 (field finding 1): the heartbeat note the background writes while
  * the offline hold (D12) is in effect — and the exact string the popup
  * matches to render the amber "Offline — holding" line. v0.4.0 shipped a
@@ -113,6 +125,16 @@ export const OFFLINE_WAKE_MS = 30_000;
  * the contract structural; tests/contract.test.ts pins the literal.
  */
 export const NOTE_OFFLINE_HOLD = 'offline-hold';
+
+/**
+ * I-6 (v0.5.0): the heartbeat note written while the tick keeps working
+ * despite navigator.onLine claiming offline (the stuck-false guard,
+ * OFFLINE_SUSPECT_MS) — and the exact string the popup matches to render
+ * its amber status line. Same contract shape as NOTE_OFFLINE_HOLD: both
+ * sides import this one constant and tests/contract.test.ts pins the
+ * literal.
+ */
+export const NOTE_OFFLINE_SUSPECT = 'offline-suspect';
 
 /**
  * F10 (v0.3.6): after the offline → online transition (or a wake from

@@ -579,3 +579,38 @@ the churn.
       — a failed validation creates nothing on AMO, so 0.4.1 was never
       consumed; uploading 0.4.2 as the first listing version is equally
       fine)
+
+## Session 16 — 2026-12-21 — v0.5.0: reliability hardening (improvements engagement, plan items I-4/I-6/I-9/I-17)
+
+Context: the improvements engagement (deep audit of the AI Mode
+"Software Projects People Need" conversation — evidence and plan live in
+the workspace's `download/improvements/`) re-verified every claim of the
+32-row AI audit against this codebase, MDN browser-compat-data and the
+cited bug trackers, then planned v0.5.0 around the verified gaps only.
+
+- [x] I-6 — stuck-false navigator.onLine guard: OFFLINE_SUSPECT_MS
+      (10 min) + applyNetSuspect() (pure, state.ts) + suspect-aware
+      offline-hold and interrupt fast path + NOTE_OFFLINE_SUSPECT popup
+      line, contract-tested exactly like the v0.4.1 offline-hold pair.
+      Evidence: Chromium 338514113, 586850604, SO 47457357.
+- [x] I-17 — Firefox 0-byte kick guard: actionFor() skips the kick for
+      0 B stalled downloads when isFirefox (restart instead when a
+      restart rung is enabled; the kick stays when restarts are off — it
+      is the only rung left). Evidence: apollo-download-manager #408.
+- [x] I-4 — Firefox Referer-preserving restarts: buildRestartOptions()
+      adds `headers:[{name:'Referer', value:item.referrer}]` on Firefox
+      builds only (MDN: Firefox 70+ allows it; Chrome's XHR allow-list
+      forbids it). The nameless-retry fallback keeps the context — only
+      the filename is dropped.
+- [x] I-9 — Firefox incognito-preserving restarts: `incognito:true`
+      when item.incognito && isAllowedIncognitoAccess() (re-checked per
+      restart, because the user can flip the toggle mid-session; failing
+      closed falls back to the normal context). isFirefoxRuntime() keys
+      off the manifest's browser_specific_settings — a build-time fact.
+- [x] Tests 207 (was 185): +4 detector (I-17), +7 ladder (I-4/I-9),
+      +5 state (I-6), +3 heartbeat (I-6), +3 contract (the new note
+      pin). tsc clean; rig smoke green; both zips build.
+- [x] CHANGELOG (0.5.0), README (restart context, suspect line, safety
+      rails), package.json 0.5.0
+- [ ] Maintainer: review + merge, tag v0.5.0 on the squash commit
+      (the F-002 lesson), AMO upload per docs/amo-submission.md.

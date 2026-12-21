@@ -33,6 +33,9 @@
   "statusOffline": {
     "message": "Hors ligne — en attente. Les téléchargements reprennent automatiquement dès que le navigateur signale le retour du réseau."
   },
+  "statusOfflineSuspect": {
+    "message": "L'état de la connexion semble erroné (VPN ou carte réseau virtuelle ?) — la surveillance continue de réessayer."
+  },
   "statusPaused": {
     "message": "Surveillance en pause — les téléchargements bloqués sont laissés tranquilles."
   },

@@ -20,14 +20,16 @@ import { registerGiveUp, registerRecovery } from '../core/circuit';
 import { decide, interruptVerdict } from '../core/detector';
 import type { LadderTrigger } from '../core/detector';
 import { buildDiagReport, clearDiagLog, diag, flushDiag } from '../core/diaglog';
-import { browserDownloads } from '../core/downloads-api';
+import { browserDownloads, incognitoAllowedNow, isFirefoxRuntime } from '../core/downloads-api';
 import { armTickAlarm, armWakeAlarm } from '../core/heartbeat';
-import { performAction } from '../core/ladder';
+import { buildRestartOptions, CHROME_RESTART_CTX, performAction } from '../core/ladder';
+import type { RestartCtx } from '../core/ladder';
 import { logger } from '../core/log';
 import { classifyInterrupt, filterRelevant, isOpaqueScheme, looksLikeHtml, toView } from '../core/sampler';
 import {
   amnesty,
   applyClockJump,
+  applyNetSuspect,
   fingerprintMatches,
   heirSeed,
   markAttempt,
@@ -49,6 +51,7 @@ import type {
 import {
   clockJumpMs,
   MAX_ATTEMPTS,
+  NOTE_OFFLINE_SUSPECT,
   OFFLINE_WAKE_MS,
   POLL_INTERVAL_MIN,
   PRUNE_AFTER_MISS_TICKS,
@@ -80,6 +83,12 @@ function enqueueStateJob(job: () => Promise<void>): Promise<void> {
 
 export default defineBackground(() => {
   const api = browserDownloads;
+  /**
+   * I-4/I-9 (v0.5.0): the Firefox-only restart capabilities (private-
+   * window association, Referer header) are keyed off this build-time
+   * fact, computed once per service-worker life.
+   */
+  const IS_FIREFOX = isFirefoxRuntime();
   /** Re-entry guard: tick and wake alarms can overlap; ticks are not reentrant. */
   let ticking = false;
 
@@ -328,6 +337,18 @@ export default defineBackground(() => {
       }
       state.net = net;
 
+      // I-6 (v0.5.0): the stuck-false guard. After OFFLINE_SUSPECT_MS of
+      // continuous "offline" with downloads still tracked, navigator.onLine
+      // is more likely lying (VPN/virtual-adapter machines: Chromium
+      // 338514113, 586850604) than the network being down for good — stop
+      // holding and let the ladder work; the popup gets the suspect note.
+      if (applyNetSuspect(net, online, Object.keys(state.downloads).length, now)) {
+        diag('warn', 'net.offline-suspect', {
+          heldMs: now - net.offlineSince,
+          note: 'ignoring the offline signal — retries continue',
+        });
+      }
+
       // Sample (F1, v0.3.5): ONE unfiltered snapshot. The 2026-12-17 log
       // proved the state-filtered searches can under-report — a tracked
       // interrupted download vanished from both queries while search({id})
@@ -499,8 +520,9 @@ export default defineBackground(() => {
         diag('debug', 'tick', { trigger, online, relevant: relevant.length, note: 'paused' });
         return;
       }
-      if (!online) {
+      if (!online && !net.suspect) {
         // Offline hold (D12): no attempts, no counting, no clock burning.
+        // (I-6: a stuck-false signal stops reaching here once suspect.)
         await applyBadge(computeBadge(collectStalled(relevant, state, settings, now), true));
         await finish(state, now, true, 'offline-hold');
         // F5 (v0.3.5): while offline with anything tracked, keep a ~30 s
@@ -617,7 +639,15 @@ export default defineBackground(() => {
           continue;
         }
 
-        const verdict = decide({ tracked, item, settings, domains: state.domains, now });
+        // I-17: the Firefox 0-byte kick guard needs the build identity.
+        const verdict = decide({
+          tracked,
+          item,
+          settings,
+          domains: state.domains,
+          now,
+          isFirefox: IS_FIREFOX,
+        });
 
         switch (verdict.kind) {
           case 'untracked':
@@ -710,7 +740,9 @@ export default defineBackground(() => {
         relevant: relevant.length,
         stalled: attention.length,
       });
-      await finish(state, now, true);
+      // I-6: still "offline" per navigator.onLine but acting anyway — say so
+      // in the popup instead of showing a green "Watching" line.
+      await finish(state, now, true, online ? undefined : NOTE_OFFLINE_SUSPECT);
 
       // If something is due before the next regular tick, wake up early.
       if (earliestWake < now + POLL_INTERVAL_MIN * 60_000) {
@@ -740,6 +772,19 @@ export default defineBackground(() => {
   }
 
   /**
+   * I-4/I-9 (v0.5.0): the restart context for the current machine.
+   * Chromium has neither Firefox capability, so it gets the constant
+   * back instantly; Firefox re-answers the private-window question each
+   * time, because the user can flip "Allow in Private Windows" while a
+   * chain is mid-flight — failing closed falls back to the normal
+   * context, never a throw.
+   */
+  async function restartCtx(): Promise<RestartCtx> {
+    if (!IS_FIREFOX) return CHROME_RESTART_CTX;
+    return { isFirefox: true, incognitoAllowed: await incognitoAllowedNow() };
+  }
+
+  /**
    * Execute one ladder verdict and all of its bookkeeping — shared verbatim
    * by the tick and the interrupt fast path (D49), so an event-driven
    * attempt and a tick-driven attempt are indistinguishable in rails,
@@ -757,7 +802,10 @@ export default defineBackground(() => {
     // D48: guard the kick window — deltas arriving between our pause() and
     // the state save must not be misattributed (D18).
     if (action === 'kick') ourPauses.add(item.id);
-    const result = await performAction(action, tracked, item, api);
+    // I-4/I-9 (v0.5.0): restarts carry the Firefox context (private
+    // window + Referer); the other rungs need none.
+    const ctx = action === 'restart' ? await restartCtx() : CHROME_RESTART_CTX;
+    const result = await performAction(action, tracked, item, api, ctx);
     if (action === 'kick') ourPauses.delete(item.id);
     markAttempt(
       tracked,
@@ -895,7 +943,10 @@ export default defineBackground(() => {
       return;
     }
     try {
-      const newId = await api.download({ url: alternate, filename: item.filename });
+      // I-4/I-9 (v0.5.0): same restart context as the ladder's rung — a
+      // private-window or Referer-gated original deserves the same
+      // context on its canary recovery.
+      const newId = await api.download(buildRestartOptions(alternate, item, await restartCtx()));
       // F-1 (v0.4.2): seed the replacement WITHOUT the cancelled heir's
       // fingerprint — the stale startedAt made the next tick's F14
       // validation reject and re-seed our own heir, dropping the canary
@@ -1120,7 +1171,10 @@ export default defineBackground(() => {
           // Act NOW, through the exact same rails the tick uses — decide()
           // enforces budget, backoff, circuit breaker and D18;
           // applyVerdict does the rest.
-          const online = navigator.onLine !== false;
+          // I-6 (v0.5.0): suspect-aware — a stuck-false signal must not
+          // hold the fast path either; the tick's applyNetSuspect owns
+          // the flag, this only honors it.
+          const online = navigator.onLine !== false || state.net?.suspect === true;
           if (!online) {
             // Offline hold (D12): the net.online sweep and the ticks will
             // act on it once connectivity is back — and the F5 alarm chain
@@ -1137,7 +1191,8 @@ export default defineBackground(() => {
           // settle window. Acting in either state is exactly what burns
           // attempts on NETWORK_CHANGED seconds after a reconnect: hold,
           // let the sweep tick act once settled (30 s wake chain at worst).
-          const believedOnline = state.net?.online !== false;
+          const believedOnline =
+            state.net?.online !== false || state.net?.suspect === true;
           const settled =
             state.net?.onlineSince === undefined ||
             Date.now() - state.net.onlineSince >= RECONNECT_SETTLE_MS;
@@ -1164,7 +1219,7 @@ export default defineBackground(() => {
             item,
             settings,
             state.domains,
-            navigator.onLine !== false,
+            online,
             now,
           );
           if (verdict.kind === 'act') {

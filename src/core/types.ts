@@ -73,6 +73,15 @@ export interface DownloadItemView {
    * that window (and the extension's permission for it) exist.
    */
   incognito?: boolean;
+  /**
+   * The download's referrer URL, when the browser reports one. I-4
+   * (v0.5.0): Firefox 70+ accepts a Referer header in
+   * downloads.download(), so restarts there can carry the page context
+   * (Chrome forbids the header — its restarts stay context-free and the
+   * F8 URL ladder covers them). In-memory only, like `url`: never
+   * written to storage (docs/design.md §5).
+   */
+  referrer?: string;
 }
 
 /** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
@@ -211,6 +220,14 @@ export interface NetState {
    * from this moment; absent/0 = long settled.
    */
   onlineSince?: number;
+  /**
+   * I-6 (v0.5.0): true while the tick ignores the offline signal —
+   * navigator.onLine has claimed offline for longer than
+   * OFFLINE_SUSPECT_MS with downloads still tracked (the VPN/virtual-
+   * adapter stuck-false mode), so the ladder keeps working instead of
+   * holding forever. Cleared the moment onLine reports true again.
+   */
+  suspect?: boolean;
 }
 
 /** Root of everything the watchdog persists. */

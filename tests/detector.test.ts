@@ -613,3 +613,55 @@ describe('F13 (v0.3.6) — heir grace', () => {
     expect(verdict).toEqual({ kind: 'progress', bytes: 2000 });
   });
 });
+
+describe('I-17 (v0.5.0) — Firefox 0-byte kick guard (apollo-download-manager #408)', () => {
+  it('a stalled 0 B download on Firefox skips the kick rung: straight to restart', () => {
+    // tracked() seeds lastBytes 1000 — a 0 B sample is no progress, so the
+    // stall path runs; on Firefox a pause before the first byte can kill
+    // the download outright, so the kick rung is bypassed.
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ bytesReceived: 0 }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+      isFirefox: true,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'restart', trigger: 'stalled' });
+  });
+
+  it('with both restart rungs off, the kick stays — it is the only rung the user left', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ bytesReceived: 0 }),
+      settings: settings({ autoRestart: false, experimentalRestart: false }),
+      domains: {},
+      now: NOW,
+      isFirefox: true,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('Chromium keeps the kick at 0 B — no documented hazard there', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ bytesReceived: 0 }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('bytes already received keep the kick on Firefox too', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ bytesReceived: 1000 }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+      isFirefox: true,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+});

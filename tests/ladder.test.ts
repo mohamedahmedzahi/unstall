@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { performAction } from '../src/core/ladder';
+import { buildRestartOptions, performAction } from '../src/core/ladder';
+import type { RestartCtx } from '../src/core/ladder';
 import type { DownloadsApi } from '../src/core/downloads-api';
 import type { DownloadItemView, TrackedDownload } from '../src/core/types';
 
@@ -229,5 +230,109 @@ describe('performAction restart — F8/F9 (v0.3.6)', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toBe('scheme-unsupported');
     expect(calls).toEqual([]); // refusing must not destroy the download
+  });
+});
+
+describe('buildRestartOptions — I-4/I-9 (v0.5.0): the Firefox restart context', () => {
+  const ctx = (over: Partial<RestartCtx> = {}): RestartCtx => ({
+    isFirefox: false,
+    incognitoAllowed: false,
+    ...over,
+  });
+
+  it('Chromium restarts stay minimal: url + flat filename only', () => {
+    const opts = buildRestartOptions(
+      'https://cdn.example/f.zip',
+      { filename: 'f.zip', incognito: true, referrer: 'https://example.com/page' },
+      ctx(),
+    );
+    expect(opts).toEqual({ url: 'https://cdn.example/f.zip', filename: 'f.zip' });
+  });
+
+  it('Firefox preserves the private-window context when allowed there', () => {
+    const opts = buildRestartOptions(
+      'https://cdn.example/f.zip',
+      { filename: 'f.zip', incognito: true },
+      ctx({ isFirefox: true, incognitoAllowed: true }),
+    );
+    expect(opts.incognito).toBe(true);
+  });
+
+  it('Firefox without private-window access restarts in the normal context — fail soft, never a throw', () => {
+    const opts = buildRestartOptions(
+      'https://cdn.example/f.zip',
+      { filename: 'f.zip', incognito: true },
+      ctx({ isFirefox: true, incognitoAllowed: false }),
+    );
+    expect(opts.incognito).toBeUndefined();
+  });
+
+  it('Firefox carries the original Referer (MDN: allowed there since 70)', () => {
+    const opts = buildRestartOptions(
+      'https://cdn.example/f.zip',
+      { filename: 'f.zip', referrer: 'https://example.com/page' },
+      ctx({ isFirefox: true }),
+    );
+    expect(opts.headers).toEqual([{ name: 'Referer', value: 'https://example.com/page' }]);
+  });
+
+  it('no referrer → no headers', () => {
+    const opts = buildRestartOptions(
+      'https://cdn.example/f.zip',
+      { filename: 'f.zip' },
+      ctx({ isFirefox: true, incognitoAllowed: true }),
+    );
+    expect(opts.headers).toBeUndefined();
+  });
+});
+
+describe('performAction restart — I-4/I-9 (v0.5.0)', () => {
+  it('passes the Firefox context through to download()', async () => {
+    const seen: any[] = [];
+    const full = item({ incognito: true, referrer: 'https://example.com/page' });
+    const res = await performAction(
+      'restart',
+      tracked(),
+      full,
+      fakeApi({
+        search: async () => [full],
+        download: async (options) => {
+          seen.push(options);
+          return 42;
+        },
+      }),
+      { isFirefox: true, incognitoAllowed: true },
+    );
+    expect(res.ok).toBe(true);
+    expect(seen[0]).toEqual({
+      url: 'https://cdn.example/f.zip',
+      filename: 'f.zip',
+      incognito: true,
+      headers: [{ name: 'Referer', value: 'https://example.com/page' }],
+    });
+  });
+
+  it('the nameless fallback keeps the context — only the filename is dropped', async () => {
+    const seen: any[] = [];
+    const full = item({ incognito: true, referrer: 'https://example.com/page' });
+    const res = await performAction(
+      'restart',
+      tracked(),
+      full,
+      fakeApi({
+        search: async () => [full],
+        download: async (options) => {
+          if (options.filename) throw new Error('invalid filename');
+          seen.push(options);
+          return 7;
+        },
+      }),
+      { isFirefox: true, incognitoAllowed: true },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.newId).toBe(7);
+    expect(seen[0].filename).toBeUndefined();
+    expect(seen[0].incognito).toBe(true);
+    expect(seen[0].headers).toEqual([{ name: 'Referer', value: 'https://example.com/page' }]);
   });
 });
