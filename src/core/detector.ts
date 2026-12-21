@@ -61,7 +61,17 @@ export function decide(input: DecideInput): Verdict {
 
   if (!settings.enabled) return { kind: 'ignore', why: 'watchdog-disabled' };
   if (tracked.givenUp) return { kind: 'ignore', why: 'given-up' };
-  if (domainBlocked(domains, tracked.host, now)) {
+  // I-14 (v0.8.0): the user's explicit host rules outrank the ladder. A
+  // blocked host is never managed — even for downloads tracked before the
+  // rule existed. A pinned host is exempt from the automatic circuit
+  // breaker (the per-download attempt budget still bounds every one).
+  if ((settings.domainBlocked ?? []).includes(tracked.host)) {
+    return { kind: 'ignore', why: 'domain-blocked' };
+  }
+  if (
+    !(settings.domainPinned ?? []).includes(tracked.host) &&
+    domainBlocked(domains, tracked.host, now)
+  ) {
     return { kind: 'ignore', why: 'circuit-open' };
   }
 

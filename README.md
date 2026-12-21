@@ -136,6 +136,16 @@ trickle — bytes moving at a crawl for hours — an opt-in **trickle floor**
 (default off) counts sustained sub-floor progress over a full minute as
 a stall, so the ladder acts on it; files under 5 MB are exempt.
 
+The watchdog takes **orders per host, too**: any attention item has a
+one-click *Never on this host* action, and the settings page manages the
+two rule lists — blocked hosts (never managed: untracked, unlisted,
+untouched) and pinned hosts (always retried, exempt from the circuit
+breaker). Two keyboard shortcuts ship with it: **Ctrl+Shift+U** opens
+the popup, **Alt+Shift+U** pauses or resumes the watchdog (with badge
+feedback — a shortcut that silently disabled the watchdog would look
+like breakage hours later). Both are remappable in the browser's own
+extension-shortcut settings.
+
 ### Safety rails
 
 - **Never touches a download you paused yourself** — any pause we did not
@@ -168,16 +178,19 @@ a stall, so the ladder acts on it; files under 5 MB are exempt.
   browser cannot resume is surfaced with a manual restart button instead
   — the ladder's most expensive act stays your decision, especially on a
   metered connection.
-- **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
-  auto-retrying that host for 24 h.
+- **Per-domain circuit breaker, with user-owned rules**: 5 exhausted
+  downloads from one host stops auto-retrying that host for 24 h — and
+  you own the rules: block a host outright (never managed, not even
+  listed) or pin one to always retry (circuit-exempt; the per-download
+  budget still bounds it).
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No
   network requests of our own, no accounts, no telemetry. Full URLs are
   never persisted — only host names (see [docs/design.md](docs/design.md)).
 
 ## Settings
 
-The options page (toolbar icon → popup → *Settings*) exposes the seven
-knobs with user meaning:
+The options page (toolbar icon → popup → *Settings*) exposes the eight
+knobs and the host-rules section, with user meaning:
 
 - **Watchdog enabled** — one switch for everything.
 - **Stall threshold** — how long a download may sit without progress
@@ -193,6 +206,13 @@ knobs with user meaning:
   downloads after gentler fixes fail.
 - **Trickle floor** — opt-in (default off): a download moving slower than
   this for a full minute counts as stalled (files under 5 MB are exempt).
+- **Quiet badge** — the badge lights only when a download needs your
+  decision (or was given up), not for stalls the ladder is already
+  working on.
+- **Host rules** — *Never manage* (a blocked host is fully ignored:
+  untracked, unlisted, untouched) and *Always retry* (a pinned host
+  skips the circuit breaker). Every attention item also has a one-click
+  *Never on this host* action.
 
 ![Unstall settings](docs/screenshots/options-en.png)
 
@@ -227,7 +247,12 @@ cases. v0.7.0 adds the power-user escape hatches — the cURL/aria2c copy,
 the auto-restart size cap with a manual override button, the opt-in
 zombie-trickle floor — plus five chaos modes for the test rig (trickle,
 429 + Retry-After, `Accept-Ranges: none`, a cookie-gated 403 for restart
-heirs, and a mid-body connection reset).
+heirs, and a mid-body connection reset). v0.8.0 is the user-control
+round: per-host rules (block a host outright or pin it past the circuit
+breaker, with a one-click *Never on this host* in the popup), the
+Ctrl+Shift+U / Alt+Shift+U shortcuts (open the popup, pause or resume
+the watchdog — remappable like any extension shortcut), and the quiet
+badge option.
 
 | Phase | Scope | Status |
 | --- | --- | --- |

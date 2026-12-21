@@ -6,12 +6,13 @@ import { emptyState, seedTrack } from '../src/core/state';
 const NOW = Date.parse('2026-12-16T18:59:33Z');
 const SEC = 1000;
 
-const settings = (): Settings => ({
+const settings = (over: Partial<Settings> = {}): Settings => ({
   enabled: true,
   stallAfterSec: 90,
   maxAttempts: 8,
   experimentalRestart: false,
   autoRestart: true,
+  ...over,
 });
 
 const item = (over: Partial<DownloadItemView> = {}): DownloadItemView => ({
@@ -286,5 +287,29 @@ describe('collectStalled — I-8 (v0.7.0): the CLI-escape URL', () => {
       NOW,
     );
     expect(blob[0]!.url).toBeUndefined();
+  });
+});
+
+describe('collectStalled — I-14 (v0.8.0): blocked hosts are never listed', () => {
+  it('a blocked host is excluded from attention entirely (badge and list agree)', () => {
+    const state = stateWith(item({ state: 'interrupted', reason: 'NETWORK_FAILED' }), (t) => {
+      t.lastProgressAt = NOW - 2 * SEC;
+    });
+    const same = [item({ state: 'interrupted', reason: 'NETWORK_FAILED' })];
+    // no rule → listed (the D49 baseline)
+    expect(collectStalled(same, state, settings(), NOW)).toHaveLength(1);
+    // blocked → invisible, even though still tracked
+    expect(
+      collectStalled(same, state, settings({ domainBlocked: ['cdn.example'] }), NOW),
+    ).toHaveLength(0);
+    // a sibling host is untouched by the rule
+    expect(
+      collectStalled(
+        [item({ state: 'interrupted', reason: 'NETWORK_FAILED', host: 'other.example', url: 'https://other.example/f.zip' })],
+        state,
+        settings({ domainBlocked: ['other.example'] }),
+        NOW,
+      ),
+    ).toHaveLength(1);
   });
 });

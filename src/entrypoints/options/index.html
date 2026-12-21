@@ -115,6 +115,66 @@
           </span>
           <input id="opt-trickle" type="number" min="0" max="1024" step="1" value="0" />
         </label>
+
+        <!-- I-15 (v0.8.0): quiet badge. -->
+        <label class="row">
+          <span class="label">
+            <b data-i18n="optQuietLabel">Quiet badge</b>
+            <small data-i18n="optQuietHint">
+              Light the toolbar badge only when a download needs your
+              decision — not for stalls the ladder is already working on.
+            </small>
+          </span>
+          <input id="opt-quiet" type="checkbox" class="switch" />
+        </label>
+
+        <!-- I-15 (v0.8.0): the shortcuts exist; the browser owns their remapping. -->
+        <p class="group-hint" data-i18n="optShortcutsHint">
+          Ctrl+Shift+U opens the popup; Alt+Shift+U pauses or resumes the
+          watchdog. Remap them in your browser's extension shortcut settings.
+        </p>
+      </section>
+
+      <!-- I-14 (v0.8.0): per-host rules over the automatic circuit breaker. -->
+      <section class="group">
+        <h2 data-i18n="optRules">Host rules</h2>
+
+        <div class="rule-block">
+          <b data-i18n="rulesBlockedLabel">Never manage</b>
+          <small data-i18n="rulesBlockedHint">
+            Downloads from these hosts are fully ignored — not watched, not
+            listed, never touched.
+          </small>
+          <div class="rule-input">
+            <input
+              id="rules-blocked-input"
+              type="text"
+              data-i18n-placeholder="rulesHostPlaceholder"
+              placeholder="example.com"
+            />
+            <button id="rules-blocked-add" class="ghost" data-i18n="rulesAdd">Add</button>
+          </div>
+          <ul id="rules-blocked-list" class="rule-list"></ul>
+        </div>
+
+        <div class="rule-block">
+          <b data-i18n="rulesPinnedLabel">Always retry</b>
+          <small data-i18n="rulesPinnedHint">
+            These hosts skip the automatic circuit breaker — every download
+            gets its full ladder. The per-download attempt budget still
+            applies.
+          </small>
+          <div class="rule-input">
+            <input
+              id="rules-pinned-input"
+              type="text"
+              data-i18n-placeholder="rulesHostPlaceholder"
+              placeholder="example.com"
+            />
+            <button id="rules-pinned-add" class="ghost" data-i18n="rulesAdd">Add</button>
+          </div>
+          <ul id="rules-pinned-list" class="rule-list"></ul>
+        </div>
       </section>
 
       <footer class="actions">

@@ -21,16 +21,29 @@ const RED = '#ef5350';
  * being waited on, so they do not light the badge; the popup still lists
  * them so the state is narrated.
  */
-export function computeBadge(stalled: StalledItem[], enabled: boolean): BadgeState | null {
+export function computeBadge(
+  stalled: StalledItem[],
+  enabled: boolean,
+  /**
+   * I-15 (v0.8.0): quiet mode — the badge lights only for downloads a
+   * human must decide about ('needs-user') or that were given up on.
+   * Stalls the ladder is still working on stay silent; the popup still
+   * narrates them (this is a badge filter, not an attention filter).
+   */
+  quiet = false,
+): BadgeState | null {
   if (!enabled) return null;
   const attention = stalled.filter(
     (s) => s.status !== 'paused-by-you' && s.status !== 'picker-pending',
   );
-  if (attention.length === 0) return null;
+  const shown = quiet
+    ? attention.filter((s) => s.status === 'needs-user' || s.status === 'given-up')
+    : attention;
+  if (shown.length === 0) return null;
   return {
-    text: attention.length > 9 ? '9+' : String(attention.length),
+    text: shown.length > 9 ? '9+' : String(shown.length),
     color:
-      attention.some((s) => s.status === 'given-up' || s.status === 'needs-user')
+      shown.some((s) => s.status === 'given-up' || s.status === 'needs-user')
         ? 'red'
         : 'amber',
   };

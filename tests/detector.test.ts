@@ -896,3 +896,75 @@ describe('I-11 (v0.7.0) — the auto-restart size cap', () => {
     ).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
   });
 });
+
+describe('I-14 (v0.8.0) — per-host rules', () => {
+  const openCircuit = { 'cdn.example': { count: 5, until: NOW + 60_000 } };
+
+  it('a blocked host is ignored — even stalled, even mid-interrupt', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item(),
+        settings: settings({ domainBlocked: ['cdn.example'] }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'ignore', why: 'domain-blocked' });
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ state: 'interrupted', reason: 'NETWORK_FAILED', canResume: false }),
+        settings: settings({ domainBlocked: ['cdn.example'] }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'ignore', why: 'domain-blocked' });
+  });
+
+  it('blocked outranks even a Safe Browsing hold — the user said never', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ danger: 'fileSecurityCheckFailed' }),
+        settings: settings({ domainBlocked: ['cdn.example'] }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'ignore', why: 'domain-blocked' });
+  });
+
+  it('a pinned host is exempt from the circuit breaker', () => {
+    // unpinned: circuit open → ignored (the pre-existing behavior)
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item(),
+        settings: settings(),
+        domains: openCircuit,
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'ignore', why: 'circuit-open' });
+    // pinned: same open circuit, but the ladder still acts
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item(),
+        settings: settings({ domainPinned: ['cdn.example'] }),
+        domains: openCircuit,
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('rules are host-exact — a blocked sibling host does not leak', () => {
+    expect(
+      decide({
+        tracked: tracked({ host: 'other.example' }),
+        item: item({ host: 'other.example', url: 'https://other.example/f.zip' }),
+        settings: settings({ domainBlocked: ['cdn.example'] }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+});

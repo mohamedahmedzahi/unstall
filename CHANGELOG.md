@@ -3,6 +3,33 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.8.0 — 2026-12-21 — user control (per-host rules, shortcuts, quiet badge)
+
+The first backlog round of the improvements engagement (items I-14 and
+I-15). No new permissions — the shortcuts use the declarative `commands`
+manifest key — and the privacy model is unchanged (host rules store
+hostnames only, like every other host on record).
+
+- **Per-host rules.** Two lists on the settings page: *Never manage*
+  (a blocked host is fully ignored — untracked, unlisted, never acted
+  on, even for downloads tracked before the rule existed) and *Always
+  retry* (a pinned host skips the automatic circuit breaker; the
+  per-download attempt budget still bounds it). Every attention item in
+  the popup also gets a one-click **Never on this host** action. Pasted
+  input is normalized to the bare hostname (URLs, ports, user info all
+  stripped), deduped and capped at 200 per list.
+- **Keyboard shortcuts** (remappable in the browser's own
+  extension-shortcut settings): **Ctrl+Shift+U** opens the popup;
+  **Alt+Shift+U** pauses or resumes the watchdog, with visible badge
+  feedback — a shortcut that silently disabled the watchdog would look
+  like breakage hours later.
+- **Quiet badge** (settings → Advanced, default off): the toolbar badge
+  lights only when a download needs your decision (or was given up on),
+  not for stalls the ladder is still working on. The popup still
+  narrates everything — this is a badge filter, not an attention
+  filter.
+- Tests: 250 (was 238); tsc clean; Chromium + Firefox builds green.
+
 ## 0.7.0 — 2026-12-21 — power-user escape hatches (CLI copy, size cap, trickle floor, chaos rig)
 
 The four v0.7.0 items from the improvements engagement. No new

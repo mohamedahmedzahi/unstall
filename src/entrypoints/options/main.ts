@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, getSettings, saveSettings } from '../../core/config';
+import { DEFAULT_SETTINGS, getSettings, normalizeHost, saveSettings, MAX_HOST_RULES } from '../../core/config';
 import { applyTranslations, t } from '../../core/i18n';
 import { logger } from '../../core/log';
 import type { Settings } from '../../core/types';
@@ -53,6 +53,82 @@ function render(): void {
   if (cap) cap.value = String(settings.restartCapMb ?? DEFAULT_SETTINGS.restartCapMb);
   const trickle = el<HTMLInputElement>('opt-trickle');
   if (trickle) trickle.value = String(settings.trickleFloorKbps ?? 0);
+  const quiet = el<HTMLInputElement>('opt-quiet');
+  if (quiet) quiet.checked = settings.quietBadge === true;
+  renderRuleList(el('rules-blocked-list'), settings.domainBlocked ?? [], 'domainBlocked');
+  renderRuleList(el('rules-pinned-list'), settings.domainPinned ?? [], 'domainPinned');
+}
+
+/**
+ * I-14 (v0.8.0): one host-rule list — the entries plus their remove
+ * buttons, or the empty state. The add/remove handlers re-render the
+ * whole list via render() (the settings object is the source of truth).
+ */
+function renderRuleList(
+  listEl: HTMLUListElement | null,
+  hosts: string[],
+  kind: 'domainBlocked' | 'domainPinned',
+): void {
+  if (!listEl) return;
+  listEl.replaceChildren();
+  if (hosts.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'rule-empty';
+    li.textContent = t('rulesEmpty');
+    listEl.append(li);
+    return;
+  }
+  for (const host of hosts) {
+    const li = document.createElement('li');
+    li.className = 'rule-item';
+    const name = document.createElement('span');
+    name.textContent = host;
+    const remove = document.createElement('button');
+    remove.className = 'rule-remove';
+    remove.textContent = '✕';
+    remove.title = t('rulesRemove');
+    remove.addEventListener('click', () => {
+      void (async () => {
+        if (!settings) return;
+        await persist({ [kind]: (settings[kind] ?? []).filter((h) => h !== host) } as Partial<Settings>);
+        render();
+      })();
+    });
+    li.append(name, remove);
+    listEl.append(li);
+  }
+}
+
+/**
+ * I-14 (v0.8.0): wire one host-rule add field — the Add button and Enter
+ * both submit. Pasted URLs are normalized to the bare hostname; anything
+ * that is not a hostname is dropped silently (the field empties, nothing
+ * is saved); a full list ignores new entries.
+ */
+function wireRuleInput(
+  inputId: string,
+  addId: string,
+  kind: 'domainBlocked' | 'domainPinned',
+): void {
+  const input = el<HTMLInputElement>(inputId);
+  const add = el<HTMLButtonElement>(addId);
+  if (!input || !add) return;
+  const submit = () => {
+    void (async () => {
+      if (!settings) return;
+      const host = normalizeHost(input.value);
+      input.value = '';
+      if (!host) return; // not a hostname — nothing to add
+      const list = settings[kind] ?? [];
+      if (list.includes(host) || list.length >= MAX_HOST_RULES) return;
+      await persist({ [kind]: [...list, host] } as Partial<Settings>);
+      render();
+    })();
+  };
+  add.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') submit();
+  });
 }
 
 async function persist(patch: Partial<Settings>): Promise<void> {
@@ -122,6 +198,15 @@ function wire(): void {
       render();
     })();
   });
+
+  // I-15 (v0.8.0): the quiet badge switch.
+  el<HTMLInputElement>('opt-quiet')?.addEventListener('change', (e) => {
+    void persist({ quietBadge: (e.target as HTMLInputElement).checked });
+  });
+
+  // I-14 (v0.8.0): the host-rule add fields.
+  wireRuleInput('rules-blocked-input', 'rules-blocked-add', 'domainBlocked');
+  wireRuleInput('rules-pinned-input', 'rules-pinned-add', 'domainPinned');
 
   el('reset')?.addEventListener('click', () => {
     void (async () => {

@@ -303,6 +303,32 @@ function render(): void {
           caveat.textContent = t('cliCaveat');
           li.append(caveat);
         }
+        // I-14 (v0.8.0): the per-host opt-out — stop managing downloads
+        // from this host entirely. The rule applies from the next tick;
+        // the options page (Host rules) manages the list afterwards.
+        if (
+          item.status === 'stalled' ||
+          item.status === 'given-up' ||
+          item.status === 'needs-user'
+        ) {
+          const block = document.createElement('button');
+          block.className = 'source-link host-block';
+          block.textContent = t('actionBlockHost');
+          block.addEventListener('click', () => {
+            void (async () => {
+              try {
+                await browser.runtime.sendMessage({
+                  type: 'unstall:block-host',
+                  host: item.host,
+                });
+                await refresh();
+              } catch (err) {
+                log.error('block host failed', err);
+              }
+            })();
+          });
+          li.append(block);
+        }
         // I-2 (v0.6.0): the expanded per-download history, newest first.
         if (expandedTimelines.has(item.id)) {
           const timeline = document.createElement('ul');

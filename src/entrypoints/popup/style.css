@@ -327,6 +327,13 @@ h1 {
   align-items: baseline;
 }
 
+/* I-14 (v0.8.0): the per-host opt-out — deliberately muted: it is a
+ * management decision, not an urgent action. */
+.source-link.host-block {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 /* I-7 (v0.6.0): the instant-cancel explanation under its diag entry. */
 .diag-hint {
   display: block;

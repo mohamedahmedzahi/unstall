@@ -134,6 +134,24 @@ export interface Settings {
    * button instead). 0 disables the cap. Default 500 MB.
    */
   restartCapMb?: number;
+  /**
+   * I-14 (v0.8.0): hosts the user explicitly blocked — downloads from
+   * these are never managed: not tracked, not listed, never acted on.
+   * Hostnames only, like every other host on record (D16 — no URLs).
+   */
+  domainBlocked?: string[];
+  /**
+   * I-14 (v0.8.0): hosts exempt from the automatic circuit breaker —
+   * their downloads always get the full ladder, even after repeated
+   * give-ups. The per-download attempt budget still bounds each one.
+   */
+  domainPinned?: string[];
+  /**
+   * I-15 (v0.8.0): light the toolbar badge only when a download needs a
+   * USER decision (danger/scheme/policy/size) or was given up — not for
+   * stalls the ladder is still working on.
+   */
+  quietBadge?: boolean;
 }
 
 /** What the restart rung chose for a replacement download (F8, v0.3.6). */

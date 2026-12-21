@@ -702,5 +702,53 @@ unchanged:
       build at 0.7.0.
 - [x] CHANGELOG (0.7.0), README (escape hatches, safety rails, seven
       settings, status, rig section), package.json 0.7.0.
-- [ ] Maintainer: review + merge, tag v0.7.0 on the squash commit
+- [x] Maintainer: merged as #13 (squash `ea9502a`) and tag `v0.7.0`
+      placed on the squash commit — the F-002 lesson held again.
+
+## Session 19 — 2026-12-21 — v0.8.0: user control (improvements engagement, backlog items I-14 + I-15)
+
+Context: the improvements engagement's backlog, executed in the recorded
+recommendation order (evidence and plan: the engagement's LEDGER/WORKLOG
+in the workspace's download/improvements/). I-13 (backoff jitter)
+deliberately stays deferred — its own spec is conditional on field
+evidence of 429s, which does not exist yet. Two items, zero new
+permissions, privacy model unchanged:
+
+- [x] I-14 — per-host rules. Settings gain domainBlocked ("never
+      manage": untracked, unlisted, never acted on — enforced at BOTH
+      seed paths [tick loop + seedIfNew], in decide() ('domain-blocked'
+      ignore, outranking even the danger hold) and in collectStalled,
+      so the badge and the attention list cannot disagree with the
+      ladder [D26/D29]) and domainPinned (circuit-breaker exemption in
+      decide(); the per-download budget still bounds every download).
+      The options page gets a Host-rules section (add/remove lists,
+      paste normalization to bare hostnames, dedup, 200-per-list cap);
+      every popup attention item gets a one-click "Never on this host".
+      config.ts exports normalizeHost/MAX_HOST_RULES; rules are
+      sanitized on every read (non-array → [], junk dropped).
+- [x] I-15 — shortcuts + quiet badge. The declarative `commands`
+      manifest key (no permission): _execute_action (MV3) /
+      _execute_browser_action (MV2) with Ctrl+Shift+U opens the popup;
+      'toggle-watchdog' (Alt+Shift+U) flips the master switch through
+      the same rails as the popup's toggle, with badge feedback — a
+      2.5 s 'on' flash then the honest recomputed badge (pause needs no
+      flash: the badge vanishing IS the off state, D26). quietBadge
+      (settings → Advanced, default off, only explicit true survives
+      sanitization): computeBadge filters to needs-user/given-up — a
+      badge filter, not an attention filter; the popup still narrates.
+      All three computeBadge call sites (tick, offline hold,
+      refreshBadge) pass it.
+- [x] Tests 250 (was 238): +4 detector (blocked ignores stalled AND
+      interrupted AND danger-held; pinned bypasses an open circuit;
+      host-exact rules), +3 config (v0.8.0 legacy fill; host-rule
+      sanitize incl. URL→host, dedup, cap; quietBadge explicit-true
+      only), +1 status (blocked host invisible in attention; sibling
+      hosts unaffected), +4 badge (quiet: working stalls silent,
+      given-up red, needs-user red, never amber). tsc clean; rig smoke
+      12/12; zips build at 0.8.0.
+- [x] CHANGELOG (0.8.0), README (host rules + shortcuts paragraph,
+      circuit-breaker rail, eight settings + host rules, status), i18n
+      data-i18n-placeholder support (+13 keys × EN/FR),
+      package.json 0.8.0.
+- [ ] Maintainer: review + merge, tag v0.8.0 on the squash commit
       (the F-002 lesson), AMO upload per docs/amo-submission.md.
