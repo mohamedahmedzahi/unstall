@@ -24,7 +24,7 @@ manifest's `data_collection_permissions: required: ["none"]`).
 >   on, even for downloads that were already being tracked. **Always
 >   retry** — a pinned host skips the automatic circuit breaker (the
 >   per-download attempt budget still applies, so "always retry" can never
->   become "retry forever"). Every item in the popup also gets a one-click
+>   become "retry forever"). Every attention item in the popup also gets a one-click
 >   **Never on this host** action.
 > - **Keyboard shortcuts** — remappable in your browser's
 >   extension-shortcut settings: **Ctrl+Shift+U** opens the popup,
