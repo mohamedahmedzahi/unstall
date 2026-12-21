@@ -182,3 +182,98 @@ input[type='number']:focus {
 .saved.show {
   opacity: 1;
 }
+
+/* I-15 (v0.8.0): a muted paragraph under the Advanced switches. */
+.group-hint {
+  margin: 10px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* I-14 (v0.8.0): the per-host rule lists. */
+.rule-block {
+  padding: 12px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rule-block:last-child {
+  border-bottom: none;
+}
+
+.rule-block b {
+  display: block;
+  font-size: 13px;
+}
+
+.rule-block small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rule-input {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rule-input input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.rule-input input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.rule-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rule-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: 12px/1.4 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  color: var(--ink);
+}
+
+.rule-remove {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rule-remove:hover {
+  color: var(--red);
+}
+
+.rule-empty {
+  color: var(--muted);
+  font: italic 12px/1.4 system-ui, sans-serif;
+}

@@ -13,7 +13,7 @@
  * wiring, event translation and the persistence order.
  */
 
-import { getSettings, saveSettings } from '../core/config';
+import { getSettings, normalizeHost, saveSettings, MAX_HOST_RULES } from '../core/config';
 import { backoffMs } from '../core/backoff';
 import { applyBadge, computeBadge } from '../core/badge';
 import { registerGiveUp, registerRecovery } from '../core/circuit';
@@ -342,7 +342,76 @@ export default defineBackground(() => {
       })();
       return true;
     }
+    if (message?.type === 'unstall:block-host') {
+      // I-14 (v0.8.0): the attention list's per-host opt-out. The host
+      // joins the blocked list; from the next tick on, its downloads are
+      // not tracked, not listed and never acted on (the options page
+      // manages the list afterwards).
+      void (async () => {
+        try {
+          const host = normalizeHost(typeof message.host === 'string' ? message.host : '');
+          if (!host) {
+            sendResponse({ ok: false, error: 'bad-host' });
+            return;
+          }
+          const settings = await getSettings();
+          const rules = settings.domainBlocked ?? [];
+          let blocked = rules;
+          if (!rules.includes(host)) {
+            blocked = [...rules, host].slice(0, MAX_HOST_RULES);
+            settings.domainBlocked = blocked;
+            await saveSettings(settings);
+          }
+          diag('info', 'rules.blocked', {
+            host,
+            count: blocked.length,
+            note: 'popup action',
+          });
+          void refreshBadge();
+          sendResponse({ ok: true, host });
+        } catch (err) {
+          sendResponse({ error: String(err) });
+        }
+      })();
+      return true;
+    }
     return undefined;
+  });
+
+  // --- I-15 (v0.8.0): keyboard shortcuts -----------------------------------
+
+  /**
+   * The `commands` manifest key is declarative — no permission, and users
+   * can remap both shortcuts in the browser's own extension settings.
+   * _execute_action/_execute_browser_action opens the popup natively; the
+   * only command we handle is the watchdog toggle. It runs the exact same
+   * rails as the popup's toggle switch, with one addition: visible badge
+   * feedback, because a shortcut that silently disables the watchdog would
+   * look like breakage hours later.
+   */
+  browser.commands.onCommand.addListener((command: string) => {
+    if (command !== 'toggle-watchdog') return;
+    void (async () => {
+      try {
+        const settings = await getSettings();
+        settings.enabled = !settings.enabled;
+        await saveSettings(settings);
+        log.info(`watchdog ${settings.enabled ? 'resumed' : 'paused'} (keyboard shortcut)`);
+        diag('info', 'command.toggle', { enabled: settings.enabled });
+        if (settings.enabled) {
+          // A short 'on' flash, then the honest recomputed state (the SW
+          // outlives this timer by far — the 30 s idle budget restarts on
+          // the event). Pausing needs no flash: the badge vanishing IS
+          // the off state (D26).
+          await applyBadge({ text: 'on', color: 'amber' });
+          setTimeout(() => void refreshBadge(), 2500);
+        } else {
+          await refreshBadge();
+        }
+      } catch (err) {
+        log.error('toggle-watchdog command failed', err);
+      }
+    })();
   });
 
   // --- the watchdog tick ---------------------------------------------------
@@ -449,6 +518,9 @@ export default defineBackground(() => {
           });
         }
         if (!state.downloads[String(item.id)]) {
+          // I-14 (v0.8.0): a blocked host is never managed — never even
+          // start tracking it (no attention, no bookkeeping, no ladder).
+          if ((settings.domainBlocked ?? []).includes(item.host)) continue;
           const tracked = seedTrack(state, item, now);
           if (item.state === 'interrupted') {
             diag('info', 'dl.adopted', {
@@ -562,7 +634,9 @@ export default defineBackground(() => {
       if (!online && !net.suspect) {
         // Offline hold (D12): no attempts, no counting, no clock burning.
         // (I-6: a stuck-false signal stops reaching here once suspect.)
-        await applyBadge(computeBadge(collectStalled(relevant, state, settings, now), true));
+        await applyBadge(
+          computeBadge(collectStalled(relevant, state, settings, now), true, settings.quietBadge === true),
+        );
         await finish(state, now, true, 'offline-hold');
         // F5 (v0.3.5): while offline with anything tracked, keep a ~30 s
         // alarm chain running — net-online events do not wake a dormant
@@ -782,7 +856,7 @@ export default defineBackground(() => {
       // Interrupted downloads count too (D49) — dead is the loudest kind
       // of "needs attention" there is.
       const attention = collectStalled(relevant, state, settings, now);
-      await applyBadge(computeBadge(attention, true));
+      await applyBadge(computeBadge(attention, true, settings.quietBadge === true));
       diag('debug', 'tick', {
         trigger,
         online,
@@ -1047,6 +1121,9 @@ export default defineBackground(() => {
       // watch — seeding it would only pollute the attention list (and
       // the badge) with the very file the user just saved.
       if (isOwnDownload(view)) return;
+      // I-14 (v0.8.0): blocked hosts are never tracked (event path —
+      // the tick's seed loop mirrors this).
+      if ((await getSettings()).domainBlocked?.includes(view.host)) return;
       const state = await loadState();
       if (!state.downloads[String(view.id)]) {
         const tracked = seedTrack(state, view, Date.now());
@@ -1374,7 +1451,13 @@ export default defineBackground(() => {
       }
       const state = await loadState();
       const { relevant } = await sampleRelevant(state);
-      await applyBadge(computeBadge(collectStalled(relevant, state, settings, Date.now()), true));
+      await applyBadge(
+        computeBadge(
+          collectStalled(relevant, state, settings, Date.now()),
+          true,
+          settings.quietBadge === true,
+        ),
+      );
     } catch (err) {
       log.debug('badge refresh failed', err);
     }

@@ -24,6 +24,10 @@ export function collectStalled(
   for (const item of live) {
     const tracked = state.downloads[String(item.id)];
     if (!tracked) continue;
+    // I-14 (v0.8.0): a blocked host is never managed — it must not light
+    // the badge or the attention list either (D26/D29: the two views
+    // cannot disagree with the ladder's own 'domain-blocked' ignore).
+    if ((settings.domainBlocked ?? []).includes(tracked.host)) continue;
     const incognito = item.incognito === true ? { incognito: true } : {};
     // I-8 (v0.7.0): plain http(s) links carry the URL for the popup's
     // curl/aria2c escape hatch. Opaque schemes are page-tied — a CLI copy

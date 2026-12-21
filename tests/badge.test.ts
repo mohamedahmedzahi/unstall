@@ -59,3 +59,43 @@ describe('computeBadge (D26)', () => {
     expect(badge).toEqual({ text: '1', color: 'amber' });
   });
 });
+
+describe('computeBadge — I-15 (v0.8.0): quiet mode', () => {
+  it('shows nothing for stalls the ladder is still working on', () => {
+    expect(
+      computeBadge(
+        [item({ status: 'stalled' }), item({ id: 2, status: 'recovering' })],
+        true,
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  it('still lights up red for a download that was given up on', () => {
+    expect(
+      computeBadge(
+        [item({ status: 'stalled' }), item({ id: 2, status: 'given-up' })],
+        true,
+        true,
+      ),
+    ).toEqual({ text: '1', color: 'red' });
+  });
+
+  it('still lights up red for downloads that need a USER decision', () => {
+    expect(
+      computeBadge(
+        [item({ status: 'stalled' }), item({ id: 2, status: 'needs-user', reason: 'danger' })],
+        true,
+        true,
+      ),
+    ).toEqual({ text: '1', color: 'red' });
+  });
+
+  it('quiet mode never turns the badge amber — only human-decisions matter', () => {
+    // needs-user only: red, not amber
+    expect(computeBadge([item({ status: 'needs-user', reason: 'size' })], true, true)).toEqual({
+      text: '1',
+      color: 'red',
+    });
+  });
+});

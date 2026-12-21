@@ -13,7 +13,7 @@ export function t(key: MessageKey, substitutions?: string | string[]): string {
   return message || key;
 }
 
-/** Apply data-i18n / data-i18n-title / data-i18n-aria-label attributes. */
+/** Apply data-i18n / data-i18n-title / data-i18n-aria-label / data-i18n-placeholder attributes. */
 export function applyTranslations(root: ParentNode = document): void {
   // data-* attributes are plain strings, invisible to the compiler — the
   // key-usage test in tests/i18n.test.ts covers that gap.
@@ -28,5 +28,10 @@ export function applyTranslations(root: ParentNode = document): void {
   root.querySelectorAll<HTMLElement>('[data-i18n-aria-label]').forEach((el) => {
     const key = el.dataset.i18nAriaLabel;
     if (key) el.setAttribute('aria-label', t(key as MessageKey));
+  });
+  // I-14 (v0.8.0): the host-rules input placeholder ("example.com").
+  root.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder;
+    if (key) el.placeholder = t(key as MessageKey);
   });
 }

@@ -308,5 +308,44 @@
   },
   "optTrickleHint": {
     "message": "Au-dessus de 0, un téléchargement plus lent que ce seuil pendant une minute entière compte comme bloqué et reçoit l'échelle de relance (fichiers de moins de 5 Mo exclus). 0 garde « bloqué » = aucun progrès. Par défaut : 0."
+  },
+  "optQuietLabel": {
+    "message": "Badge silencieux"
+  },
+  "optQuietHint": {
+    "message": "Le badge ne s'allume que quand un téléchargement attend votre décision — pas pour les blocages sur lesquels l'échelle travaille déjà."
+  },
+  "optShortcutsHint": {
+    "message": "Ctrl+Shift+U ouvre le popup ; Alt+Shift+U met le chien de garde en pause ou le relance. Modifiables dans les paramètres des raccourcis d'extensions du navigateur."
+  },
+  "optRules": {
+    "message": "Règles par domaine"
+  },
+  "rulesBlockedLabel": {
+    "message": "Ne jamais gérer"
+  },
+  "rulesBlockedHint": {
+    "message": "Les téléchargements de ces domaines sont totalement ignorés — ni surveillés, ni listés, jamais touchés."
+  },
+  "rulesPinnedLabel": {
+    "message": "Toujours relancer"
+  },
+  "rulesPinnedHint": {
+    "message": "Ces domaines ignorent le coupe-circuit automatique — chaque téléchargement reçoit l'échelle complète. Le budget de tentatives par téléchargement s'applique toujours."
+  },
+  "rulesAdd": {
+    "message": "Ajouter"
+  },
+  "rulesRemove": {
+    "message": "Retirer"
+  },
+  "rulesEmpty": {
+    "message": "Aucune règle pour le moment."
+  },
+  "rulesHostPlaceholder": {
+    "message": "exemple.com"
+  },
+  "actionBlockHost": {
+    "message": "Jamais sur ce domaine"
   }
 }

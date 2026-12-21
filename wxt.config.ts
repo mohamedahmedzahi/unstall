@@ -43,5 +43,29 @@ export default defineConfig({
     permissions: ['downloads', 'storage', 'alarms'],
     // Deliberately NO host_permissions: Unstall never issues its own network
     // requests — it only asks the browser's download manager to act.
+    // I-15 (v0.8.0): keyboard shortcuts. The commands key is declarative
+    // (no permission); users can remap both in the browser's own
+    // extension-shortcuts settings. The popup-open command is
+    // _execute_action on MV3 (Chromium) / _execute_browser_action on MV2
+    // (Firefox) — the handler for 'toggle-watchdog' lives in background.ts.
+    commands: {
+      ...(manifestVersion === 3
+        ? {
+            _execute_action: {
+              suggested_key: { default: 'Ctrl+Shift+U' },
+              description: 'Open the Unstall popup',
+            },
+          }
+        : {
+            _execute_browser_action: {
+              suggested_key: { default: 'Ctrl+Shift+U' },
+              description: 'Open the Unstall popup',
+            },
+          }),
+      'toggle-watchdog': {
+        suggested_key: { default: 'Alt+Shift+U' },
+        description: 'Pause or resume the Unstall download watchdog',
+      },
+    },
   }),
 });

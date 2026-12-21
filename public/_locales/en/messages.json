@@ -308,5 +308,44 @@
   },
   "optTrickleHint": {
     "message": "Above 0, a download moving slower than this for a full minute counts as stalled and gets the ladder (files under 5 MB are exempt). 0 keeps \"stalled\" meaning zero progress. Default 0."
+  },
+  "optQuietLabel": {
+    "message": "Quiet badge"
+  },
+  "optQuietHint": {
+    "message": "Light the toolbar badge only when a download needs your decision — not for stalls the ladder is already working on."
+  },
+  "optShortcutsHint": {
+    "message": "Ctrl+Shift+U opens the popup; Alt+Shift+U pauses or resumes the watchdog. Remap them in your browser's extension shortcut settings."
+  },
+  "optRules": {
+    "message": "Host rules"
+  },
+  "rulesBlockedLabel": {
+    "message": "Never manage"
+  },
+  "rulesBlockedHint": {
+    "message": "Downloads from these hosts are fully ignored — not watched, not listed, never touched."
+  },
+  "rulesPinnedLabel": {
+    "message": "Always retry"
+  },
+  "rulesPinnedHint": {
+    "message": "These hosts skip the automatic circuit breaker — every download gets its full ladder. The per-download attempt budget still applies."
+  },
+  "rulesAdd": {
+    "message": "Add"
+  },
+  "rulesRemove": {
+    "message": "Remove"
+  },
+  "rulesEmpty": {
+    "message": "No host rules yet."
+  },
+  "rulesHostPlaceholder": {
+    "message": "example.com"
+  },
+  "actionBlockHost": {
+    "message": "Never on this host"
   }
 }

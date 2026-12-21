@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, getSettings, saveSettings } from '../src/core/config';
+import { DEFAULT_SETTINGS, getSettings, saveSettings, MAX_HOST_RULES } from '../src/core/config';
 import { MAX_ATTEMPTS, SETTINGS_KEY } from '../src/core/constants';
 import type { Settings } from '../src/core/types';
 
@@ -99,5 +99,44 @@ describe('settings guardrails', () => {
     const ok = await getSettings();
     expect(ok.trickleFloorKbps).toBe(10);
     expect(ok.restartCapMb).toBe(2000);
+  });
+
+  it('fills the v0.8.0 fields from defaults for older stores (I-14/I-15)', async () => {
+    const legacy = { enabled: true, stallAfterSec: 45, experimentalRestart: false };
+    store.set(SETTINGS_KEY, legacy);
+    const s = await getSettings();
+    expect(s.domainBlocked).toEqual([]);
+    expect(s.domainPinned).toEqual([]);
+    expect(s.quietBadge).toBe(false);
+  });
+
+  it('sanitizes host rules: URLs become hosts, junk drops, dedup, cap (I-14)', async () => {
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      domainBlocked: [
+        'https://CDN.Example.com/path?q=1', // → cdn.example.com
+        'cdn.example.com', // dup
+        'user@ftp.example.com:8080/x', // → ftp.example.com
+        'not a host!', // junk → dropped
+        42, // junk type → dropped
+      ] as unknown as string[],
+      domainPinned: 'nope' as unknown as string[], // not an array → []
+    });
+    const s = await getSettings();
+    expect(s.domainBlocked).toEqual(['cdn.example.com', 'ftp.example.com']);
+    expect(s.domainPinned).toEqual([]);
+
+    const many = Array.from({ length: MAX_HOST_RULES + 5 }, (_, i) => `h${i}.example.com`);
+    await saveSettings({ ...DEFAULT_SETTINGS, domainBlocked: many });
+    expect((await getSettings()).domainBlocked).toHaveLength(MAX_HOST_RULES);
+  });
+
+  it('quietBadge keeps only an explicit true (I-15)', async () => {
+    await saveSettings({ ...DEFAULT_SETTINGS, quietBadge: true });
+    expect((await getSettings()).quietBadge).toBe(true);
+
+    const corrupted = { ...DEFAULT_SETTINGS, quietBadge: 'yes' as unknown as boolean };
+    store.set(SETTINGS_KEY, corrupted);
+    expect((await getSettings()).quietBadge).toBe(false); // loud default
   });
 });
