@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NOTE_OFFLINE_HOLD } from '../src/core/constants';
-import { isOfflineHold } from '../src/core/heartbeat';
+import { NOTE_OFFLINE_HOLD, NOTE_OFFLINE_SUSPECT } from '../src/core/constants';
+import { isOfflineHold, isOfflineSuspect } from '../src/core/heartbeat';
 import { readHeartbeat, writeHeartbeat } from '../src/core/storage';
 import type { Heartbeat } from '../src/core/types';
 
@@ -70,5 +70,33 @@ describe('offline-hold status contract (v0.4.1, field finding 1)', () => {
     // The popup's own predicate, fed the persisted beat the same way the
     // status report feeds it, must agree end to end.
     expect(isOfflineHold(beat)).toBe(true);
+  });
+});
+
+describe('offline-suspect status contract (I-6, v0.5.0)', () => {
+  it("the note literal is 'offline-suspect' — changes are deliberate and visible", () => {
+    // Written by the tick while it retries through a stuck-false
+    // navigator.onLine; renaming it silently would orphan persisted
+    // heartbeats mid-incident.
+    expect(NOTE_OFFLINE_SUSPECT).toBe('offline-suspect');
+  });
+
+  it('isOfflineSuspect matches the note the background writes — and never the hold note', () => {
+    expect(isOfflineSuspect({ at: Date.now(), ok: true, note: NOTE_OFFLINE_SUSPECT })).toBe(true);
+    // The two amber lines must stay distinct states: holding ≠ retrying-anyway.
+    expect(isOfflineSuspect({ at: Date.now(), ok: true, note: NOTE_OFFLINE_HOLD })).toBe(false);
+    expect(isOfflineHold({ at: Date.now(), ok: true, note: NOTE_OFFLINE_SUSPECT })).toBe(false);
+    // Failed tick, noteless tick, no heartbeat: not suspect.
+    expect(isOfflineSuspect({ at: Date.now(), ok: false, note: NOTE_OFFLINE_SUSPECT })).toBe(false);
+    expect(isOfflineSuspect({ at: Date.now(), ok: true })).toBe(false);
+    expect(isOfflineSuspect(null)).toBe(false);
+  });
+
+  it('writeHeartbeat → readHeartbeat round-trips the suspect note end to end', async () => {
+    await writeHeartbeat(true, NOTE_OFFLINE_SUSPECT);
+    const beat = await readHeartbeat();
+    expect(beat).not.toBeNull();
+    expect(beat!.note).toBe(NOTE_OFFLINE_SUSPECT);
+    expect(isOfflineSuspect(beat)).toBe(true);
   });
 });

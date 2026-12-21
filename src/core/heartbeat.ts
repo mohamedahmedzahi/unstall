@@ -1,4 +1,11 @@
-import { NOTE_OFFLINE_HOLD, POLL_INTERVAL_MIN, STALE_HEARTBEAT_MS, TICK_ALARM_NAME, WAKE_ALARM_NAME } from './constants';
+import {
+  NOTE_OFFLINE_HOLD,
+  NOTE_OFFLINE_SUSPECT,
+  POLL_INTERVAL_MIN,
+  STALE_HEARTBEAT_MS,
+  TICK_ALARM_NAME,
+  WAKE_ALARM_NAME,
+} from './constants';
 import type { Heartbeat } from './types';
 
 /**
@@ -46,4 +53,17 @@ export function isHeartbeatStale(beat: Heartbeat | null, now: number = Date.now(
  */
 export function isOfflineHold(beat: Heartbeat | null): boolean {
   return beat !== null && beat.ok && beat.note === NOTE_OFFLINE_HOLD;
+}
+
+/**
+ * I-6 (v0.5.0): is the watchdog working despite navigator.onLine
+ * claiming offline? The stuck-false guard's display predicate — the
+ * background writes the note via `finish(…, NOTE_OFFLINE_SUSPECT)` while
+ * it keeps retrying through a signal it no longer trusts (VPN and
+ * virtual-adapter machines), and the popup renders its amber line from
+ * this test so the two sides can never drift apart (the
+ * NOTE_OFFLINE_HOLD contract, v0.4.1 field finding 1).
+ */
+export function isOfflineSuspect(beat: Heartbeat | null): boolean {
+  return beat !== null && beat.ok && beat.note === NOTE_OFFLINE_SUSPECT;
 }

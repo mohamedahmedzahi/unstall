@@ -1,5 +1,11 @@
-import { PRUNE_AFTER_MISS_TICKS, STATE_VERSION } from './constants';
-import type { DownloadItemView, LadderAction, TrackedDownload, WatchdogState } from './types';
+import { OFFLINE_SUSPECT_MS, PRUNE_AFTER_MISS_TICKS, STATE_VERSION } from './constants';
+import type {
+  DownloadItemView,
+  LadderAction,
+  NetState,
+  TrackedDownload,
+  WatchdogState,
+} from './types';
 
 /** A clean watchdog state (also the migration fallback). */
 export function emptyState(): WatchdogState {
@@ -231,6 +237,43 @@ export function amnesty(tracked: TrackedDownload): void {
   tracked.nextAttemptAt = 0;
   tracked.escalate = false;
   tracked.givenUp = false;
+}
+
+/**
+ * I-6 (v0.5.0): the stuck-false guard for the offline hold (D12).
+ * navigator.onLine can stay false for hours on VPN/virtual-adapter
+ * machines while the network works (Chromium 338514113, 586850604) — a
+ * hold that trusts it blindly freezes the ladder forever. After
+ * OFFLINE_SUSPECT_MS of continuous "offline" with downloads still
+ * tracked, we stop trusting the signal and the caller treats the
+ * network as up (the attempt budget and circuit breaker still bound
+ * the cost of acting into a genuinely dead network). A genuine
+ * recovery — onLine true again — clears the flag, re-arming the hold
+ * for the next outage.
+ *
+ * Mutates `net` in place (like every state helper); returns true only
+ * on the transition itself, so the caller logs the trip exactly once.
+ */
+export function applyNetSuspect(
+  net: NetState,
+  online: boolean,
+  trackedCount: number,
+  now: number,
+): boolean {
+  if (online) {
+    if (net.suspect) net.suspect = false;
+    return false;
+  }
+  if (net.suspect) return false;
+  if (
+    net.offlineSince > 0 &&
+    now - net.offlineSince >= OFFLINE_SUSPECT_MS &&
+    trackedCount > 0
+  ) {
+    net.suspect = true;
+    return true;
+  }
+  return false;
 }
 
 /**

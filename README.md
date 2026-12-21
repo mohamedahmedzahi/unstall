@@ -43,7 +43,11 @@ and the ladder climbs:
    extension's context, not the page's cookies, and one of the two URLs
    usually still works where the other 403s. If the server answers a
    restart with an HTML login/error page instead of the file, Unstall
-   cancels the broken replacement and tries the other URL once.
+   cancels the broken replacement and tries the other URL once. On
+   Firefox, restarts also carry the original download's context — the
+   private-window association and the page's `Referer` header (both
+   accepted there, unlike Chrome) — so a re-download starts under the
+   same conditions the page gave it.
 
 Interrupted downloads with network-ish reasons (timeouts, disconnects,
 server errors) are auto-resumed **the moment the browser reports the
@@ -65,8 +69,12 @@ offline → online transition and immediately runs a recovery sweep: every
  (downloads resume automatically once the browser reports the network
  back) instead of a green status that would imply everything is fine. The
  same patience applies after the machine wakes from sleep: time spent
- asleep is never mistaken for a stall, so closing your laptop mid-download
- doesn't get a healthy download kicked on reopen.
+asleep is never mistaken for a stall, so closing your laptop mid-download
+doesn't get a healthy download kicked on reopen. And if the browser's
+connection signal itself goes wrong — `navigator.onLine` reporting
+offline for 10+ minutes on a VPN or virtual-adapter machine while the
+network actually works — the watchdog stops trusting the signal and
+keeps retrying, with an amber status line saying exactly that.
 
 **Some downloads are not Unstall's to fix**, and it says so instead of
 silently failing: a file Chrome is holding for a Safe Browsing decision
@@ -124,6 +132,12 @@ pretending to watch.
 - **Offline hold**: while the network is down, no attempts and no counting —
   then one immediate recovery sweep when it returns (after a 2 s settle).
   Sleep/wake: stall clocks are rebased so a nap is never read as a stall.
+- **A lying connection signal doesn't freeze the ladder**: an offline hold
+  older than 10 minutes (with downloads to watch) stops being trusted —
+  retries continue and the popup explains why. And on Firefox, a stalled
+  download that has yet to receive its first byte is never paused
+  (Firefox can kill such downloads outright — apollo-download-manager
+  #408): it gets a clean restart instead.
 - **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
   auto-retrying that host for 24 h.
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No

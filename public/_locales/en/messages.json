@@ -33,6 +33,9 @@
   "statusOffline": {
     "message": "Offline — holding. Downloads resume automatically once the browser reports the network back."
   },
+  "statusOfflineSuspect": {
+    "message": "Connection state looks wrong (VPN or virtual adapter?) — the watchdog keeps retrying anyway."
+  },
   "statusPaused": {
     "message": "Watchdog paused — stalled downloads are left alone."
   },

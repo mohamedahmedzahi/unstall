@@ -3,6 +3,36 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.5.0 — 2026-12-21 — reliability hardening (the improvements engagement)
+
+Four fixes from the AI Mode improvements audit (independently re-verified
+against the codebase, MDN browser-compat-data and the cited bug trackers
+before a line of code was written):
+
+- **A lying `navigator.onLine` no longer freezes the ladder.** Chromium
+  issues 338514113/586850604 document the signal staying false for hours
+  on VPN/virtual-adapter machines while the network works; the offline
+  hold would then never release. After 10 minutes of continuous
+  "offline" with downloads still tracked, the watchdog stops trusting
+  the signal — retries continue, the popup shows a dedicated amber line,
+  and a genuine recovery (the signal reporting online again) re-arms the
+  hold for the next outage.
+- **Firefox: a stalled 0-byte download is never paused.** apollo-download-
+  manager #408 proved that pausing before the first byte can kill a
+  Firefox download outright (`USER_CANCELED`, `canResume:false` — of five
+  paused downloads only the one with 32 KB survived). The kick rung is
+  skipped for 0 B stalls on Firefox; a clean restart takes over when a
+  restart rung is enabled. Chromium is unchanged (no documented hazard).
+- **Firefox restarts keep the page context.** `downloads.download()` there
+  accepts `incognito` (57+) and, since 70+, a `Referer` header — so a
+  restart of a private-window download stays private, and a
+  Referer-gated file no longer 403s into the HTML-canary path. Chrome
+  has neither parameter; its restarts are unchanged.
+- **Private-window access is re-checked per restart** — a user flipping
+  "Allow in Private Windows" mid-session is honored immediately; failing
+  closed falls back to the normal context, never a throw.
+- Tests: 207 (was 185); tsc clean; Chromium + Firefox builds green.
+
 ## 0.4.2 — 2026-12-18 — the deep-verification patch
 
 One fix from the independent deep verification of v0.4.1 (a full audit

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isHeartbeatStale } from '../src/core/heartbeat';
-import { STALE_HEARTBEAT_MS } from '../src/core/constants';
+import { isHeartbeatStale, isOfflineHold, isOfflineSuspect } from '../src/core/heartbeat';
+import { NOTE_OFFLINE_HOLD, NOTE_OFFLINE_SUSPECT, STALE_HEARTBEAT_MS } from '../src/core/constants';
 import type { Heartbeat } from '../src/core/types';
 
 const NOW = Date.parse('2026-12-17T12:00:00Z');
@@ -32,5 +32,24 @@ describe('isHeartbeatStale (F15, v0.4.0)', () => {
 
   it('the threshold is five missed regular ticks (B3: wedged, not busy)', () => {
     expect(STALE_HEARTBEAT_MS).toBe(5 * 60_000);
+  });
+});
+
+describe('isOfflineSuspect (I-6, v0.5.0)', () => {
+  it('matches the note the background writes while retrying through a stuck-false signal', () => {
+    expect(isOfflineSuspect(beat({ note: NOTE_OFFLINE_SUSPECT }))).toBe(true);
+  });
+
+  it('the hold note and the suspect note are two distinct states — never aliased', () => {
+    // Holding (D12) and retrying-anyway (I-6) render different lines and
+    // mean opposite behaviors; each predicate must exclude the other's note.
+    expect(isOfflineSuspect(beat({ note: NOTE_OFFLINE_HOLD }))).toBe(false);
+    expect(isOfflineHold(beat({ note: NOTE_OFFLINE_SUSPECT }))).toBe(false);
+  });
+
+  it('a failed tick, a noteless tick and no heartbeat are never suspect', () => {
+    expect(isOfflineSuspect(beat({ ok: false, note: NOTE_OFFLINE_SUSPECT }))).toBe(false);
+    expect(isOfflineSuspect(beat())).toBe(false);
+    expect(isOfflineSuspect(null)).toBe(false);
   });
 });

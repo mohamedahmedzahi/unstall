@@ -29,6 +29,13 @@ export interface DecideInput {
   domains: Record<string, DomainCircuit>;
   /** Epoch ms; injected so tests are deterministic. */
   now: number;
+  /**
+   * I-17 (v0.5.0): running on a Firefox build? Firefox can kill a
+   * download that is paused before its first byte (apollo #408), so the
+   * 0-byte stalled rung skips the kick there. Defaults to false
+   * (Chromium semantics) when the caller doesn't say.
+   */
+  isFirefox?: boolean;
 }
 
 /**
@@ -135,7 +142,13 @@ export function decide(input: DecideInput): Verdict {
   if (msLeft > 0) return { kind: 'waiting-stall', msLeft };
 
     // Stalled. Escalate the ladder within the attempt budget.
-    return attemptGate(settings, tracked, now, actionFor(tracked, settings), 'stalled');
+    return attemptGate(
+      settings,
+      tracked,
+      now,
+      actionFor(tracked, settings, item, input.isFirefox === true),
+      'stalled',
+    );
 }
 
 /**
@@ -161,7 +174,12 @@ export function interruptVerdict(
   return decide({ tracked, item, settings, domains, now });
 }
 
-function actionFor(tracked: TrackedDownload, settings: Settings): LadderAction {
+function actionFor(
+  tracked: TrackedDownload,
+  settings: Settings,
+  item: DownloadItemView,
+  isFirefox: boolean,
+): LadderAction {
   // Experimental rung 3: after RUNG3_AFTER_ATTEMPTS failed kicks (flag on).
   if (settings.experimentalRestart && tracked.attempts + 1 >= RUNG3_AFTER_ATTEMPTS) {
     return 'restart';
@@ -169,6 +187,23 @@ function actionFor(tracked: TrackedDownload, settings: Settings): LadderAction {
   // D45: once a resume actually errored (escalate), more kicks/resumes into
   // the same dead request are pointless — a restart is the only rung left.
   if (settings.autoRestart && tracked.escalate === true) {
+    return 'restart';
+  }
+  // I-17 (v0.5.0): Firefox's 0-byte pause hazard. Pausing a download that
+  // has yet to receive its first byte can kill it outright on Firefox —
+  // apollo-download-manager #408 probed it live: 4 of 5 downloads paused
+  // before any bytes arrived ended up USER_CANCELED with canResume:false
+  // ("Download cannot be resumed"); only the one with 32 KB already
+  // received survived. A stalled 0 B download on Firefox therefore skips
+  // the kick rung and goes straight to a clean restart when a restart
+  // rung is enabled; with restarts off, the kick stays — it is the only
+  // rung the user left us. Chromium has no documented hazard: the kick
+  // keeps its cheap chance there.
+  if (
+    isFirefox &&
+    item.bytesReceived === 0 &&
+    (settings.autoRestart || settings.experimentalRestart)
+  ) {
     return 'restart';
   }
   return 'kick';

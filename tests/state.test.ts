@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyClockJump,
+  applyNetSuspect,
   emptyState,
   fingerprintMatches,
   heirSeed,
@@ -8,7 +9,8 @@ import {
   reconcileMissing,
   seedTrack,
 } from '../src/core/state';
-import type { DownloadItemView } from '../src/core/types';
+import { OFFLINE_SUSPECT_MS } from '../src/core/constants';
+import type { DownloadItemView, NetState } from '../src/core/types';
 
 const view = (over: Partial<DownloadItemView>): DownloadItemView =>
   ({
@@ -305,5 +307,52 @@ describe('heirSeed (F-1, v0.4.2 — the canary heir survives its own first tick)
     const replacement = view({ id: 42, startedAt: 1_060_000, totalBytes: 5000, bytesReceived: 1200 });
     expect(poisoned.fp).toEqual({ startedAt: 880_000, totalBytes: 5000 }); // the cancelled heir's
     expect(fingerprintMatches(poisoned, replacement)).toBe(false); // → delete + re-seed, heir lost
+  });
+});
+
+describe('applyNetSuspect (I-6, v0.5.0) — the stuck-false guard for the offline hold', () => {
+  // navigator.onLine can stay false for hours on VPN/virtual-adapter
+  // machines while the network works (Chromium 338514113, 586850604); the
+  // hold must not freeze the ladder forever on those setups.
+
+  const net = (over: Partial<NetState> = {}): NetState => ({
+    online: false,
+    offlineSince: 1000,
+    ...over,
+  });
+
+  it('does not trip before OFFLINE_SUSPECT_MS of continuous offline', () => {
+    const n = net();
+    expect(applyNetSuspect(n, false, 1, 1000 + OFFLINE_SUSPECT_MS - 1)).toBe(false);
+    expect(n.suspect).toBeUndefined();
+  });
+
+  it('trips exactly once — with downloads tracked, past the threshold', () => {
+    const n = net();
+    expect(applyNetSuspect(n, false, 1, 1000 + OFFLINE_SUSPECT_MS)).toBe(true);
+    expect(n.suspect).toBe(true);
+    // the next tick does not re-trip: the diag logs the trip exactly once
+    expect(applyNetSuspect(n, false, 1, 1000 + OFFLINE_SUSPECT_MS + 60_000)).toBe(false);
+    expect(n.suspect).toBe(true);
+  });
+
+  it('nothing tracked → no trip (a lying signal with nothing to watch costs nothing)', () => {
+    const n = net();
+    expect(applyNetSuspect(n, false, 0, 1000 + OFFLINE_SUSPECT_MS)).toBe(false);
+    expect(n.suspect).toBeUndefined();
+  });
+
+  it('a genuine recovery re-arms the hold — trust is restored', () => {
+    const n = net();
+    applyNetSuspect(n, false, 1, 1000 + OFFLINE_SUSPECT_MS);
+    expect(n.suspect).toBe(true);
+    expect(applyNetSuspect(n, true, 1, 999_999)).toBe(false);
+    expect(n.suspect).toBe(false);
+  });
+
+  it('an online net is left untouched — the guard only owns trust, not transitions', () => {
+    const n = net({ online: true, offlineSince: 0 });
+    expect(applyNetSuspect(n, true, 3, 5000)).toBe(false);
+    expect(n.suspect).toBeUndefined();
   });
 });

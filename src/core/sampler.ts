@@ -52,6 +52,10 @@ export function toView(raw: any): DownloadItemView {
     // F18 (v0.4.0): private-window download flag (Chrome reports it;
     // Firefox may not). undefined = not reported, never a guess.
     incognito: typeof raw.incognito === 'boolean' ? raw.incognito : undefined,
+    // I-4 (v0.5.0): the referrer, for Firefox's Referer-preserving
+    // restarts. undefined = not reported. In-memory only (D16) — like
+    // url, never persisted.
+    referrer: typeof raw.referrer === 'string' ? raw.referrer : undefined,
     startedAt: Number.isFinite(startedAt) ? startedAt : undefined,
     endedAt: Number.isFinite(endedAt) ? endedAt : undefined,
   };

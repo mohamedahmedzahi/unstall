@@ -1,5 +1,5 @@
 import { applyTranslations, t } from '../../core/i18n';
-import { isHeartbeatStale, isOfflineHold } from '../../core/heartbeat';
+import { isHeartbeatStale, isOfflineHold, isOfflineSuspect } from '../../core/heartbeat';
 import { logger } from '../../core/log';
 import type { DiagEntry, DiagReport, StatusReport, StalledItem } from '../../core/types';
 
@@ -101,6 +101,10 @@ function render(): void {
   // watchdog was (correctly) holding. isOfflineHold() is the shared,
   // unit-tested predicate now — one source of truth for both sides.
   const holding = isOfflineHold(beat);
+  // I-6 (v0.5.0): working despite a stuck-false offline signal — its own
+  // amber line, so a VPN/virtual-adapter machine never looks "fine" while
+  // the watchdog retries through a lying navigator.onLine.
+  const suspect = isOfflineSuspect(beat);
   // F15 (v0.4.0): a silent heartbeat is a warning of its own — five missed
   // ticks means the watchdog is wedged, not busy. Shown in place of the
   // usual "watching" line so it cannot be missed. (Checked BEFORE the
@@ -116,11 +120,13 @@ function render(): void {
           ? 'warn'
           : holding
             ? 'warn'
-            : stale
+            : suspect
               ? 'warn'
-              : beat.ok
-                ? 'ok'
-                : 'bad',
+              : stale
+                ? 'warn'
+                : beat.ok
+                  ? 'ok'
+                  : 'bad',
     );
   }
   if (text) {
@@ -134,6 +140,8 @@ function render(): void {
       text.textContent = t('statusStale');
     } else if (holding) {
       text.textContent = t('statusOffline');
+    } else if (suspect) {
+      text.textContent = t('statusOfflineSuspect');
     } else {
       const age = Math.max(0, Math.round((Date.now() - beat.at) / 1000));
       text.textContent = t('statusWatching', fmtAge(age));
