@@ -652,5 +652,55 @@ logging or storage:
       diaglog. tsc clean; rig smoke green; zips build at 0.6.0.
 - [x] CHANGELOG (0.6.0), README (diagnostics narrative + status
       section), package.json 0.6.0.
-- [ ] Maintainer: review + merge, tag v0.6.0 on the squash commit
+- [x] Maintainer: merged as #12 (squash `b9c9fa4`) and tag `v0.6.0`
+      placed on the squash commit — the F-002 lesson held again.
+
+## Session 18 — 2026-12-21 — v0.7.0: power-user escape hatches (improvements engagement, plan items I-8/I-10/I-11/I-5b)
+
+Context: the improvements engagement's v0.7.0 milestone (evidence and
+plan: the engagement's LEDGER/WORKLOG in the workspace's
+download/improvements/). Four items, zero new permissions, privacy model
+unchanged:
+
+- [x] I-8 — CLI escape hatch: core/cli.ts (curlCommand/aria2Command,
+      POSIX-quoted, pure + tested); StalledItem carries the URL for
+      plain http(s) links only (blob:/data:/filesystem: never — F9);
+      popup shows Copy cURL / Copy aria2c on stalled, given-up and
+      needs-user items, clipboard-only on the user's click, with the
+      "public/direct links work best" caveat.
+- [x] I-11 — auto-restart size cap (default 500 MB, 0 disables): the
+      detector guards BOTH restart paths (interrupted+canResume=false
+      and the stalled-side restart rungs: escalate / experimental /
+      Firefox-0-byte) → hands-off 'size'; the popup surfaces a manual
+      "Restart from 0%" button whose click runs the exact ladder rails
+      via the unstall:force-restart message (applyVerdict — budget,
+      heir bookkeeping, stats, diag; one deliberate override per click).
+- [x] I-10 — zombie-trickle floor (opt-in, default 0=off): a rolling
+      rate anchor (rateWindowAt/rateWindowBytes on TrackedDownload);
+      decide() judges a matured 60 s window against the floor — sub-floor
+      POSITIVE progress on a ≥5 MB file is a stall verdict with the
+      standard rails. The anchor stays FROZEN while a trickle verdict
+      acts, so the crawl itself never resets the attempt budget
+      (D12's reset only fires on healthy progress). Unknown totals fall
+      back to bytesReceived; byte regression invalidates the window.
+- [x] I-5b — five chaos rig modes: ratelimit (429 + Retry-After),
+      noranges ('Accept-Ranges: none', honest no-resume), heir403
+      (second request to the same URL → 403 — the F8 canary scenario
+      end to end), killAt (mid-body socket reset → NETWORK_FAILED), plus
+      the 5 KB/s zombie-trickle preset. rig-smoke grew from 7 to 12
+      checks, every mode's wire behavior asserted. This also flushed
+      out a LATENT rig bug: num() did Number(null)===0, so any omitted
+      query parameter silently became 0 (missing stallAfter+stallFor =
+      "hang forever at byte 0"). Fixed: missing ≠ 0.
+- [x] Settings gain trickleFloorKbps (0–1024) and restartCapMb (0–
+      100000), clamped in config.ts (out-of-range → the conservative
+      default, never hyperactive); options page shows both; 11 new
+      locale keys × EN/FR.
+- [x] Tests 238 (was 218): +10 detector (I-10 ×9 incl. convergence,
+      I-11 ×6 → net +15 in detector but −2 expectation updates), +1
+      config, +1 status, +3 cli. tsc clean; rig smoke 12/12; zips
+      build at 0.7.0.
+- [x] CHANGELOG (0.7.0), README (escape hatches, safety rails, seven
+      settings, status, rig section), package.json 0.7.0.
+- [ ] Maintainer: review + merge, tag v0.7.0 on the squash commit
       (the F-002 lesson), AMO upload per docs/amo-submission.md.

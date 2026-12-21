@@ -320,6 +320,13 @@ h1 {
   text-decoration: underline;
 }
 
+/* I-8 (v0.7.0): the CLI escape-hatch buttons. */
+.cli-actions {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
 /* I-7 (v0.6.0): the instant-cancel explanation under its diag entry. */
 .diag-hint {
   display: block;

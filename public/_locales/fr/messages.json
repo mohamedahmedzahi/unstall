@@ -275,5 +275,38 @@
   },
   "reasonCrash": {
     "message": "Le navigateur a planté pendant le téléchargement."
+  },
+  "badgeSize": {
+    "message": "taille dépassée"
+  },
+  "hintSize": {
+    "message": "Ce fichier dépasse le plafond de taille de relance automatique (500 Mo par défaut) : Unstall ne le relancera pas de zéro de son propre chef — cela pourrait consumer une connexion facturée au volume. Relancez-le vous-même si vous le voulez depuis le début."
+  },
+  "actionRestartFromZero": {
+    "message": "Reprendre de 0 %"
+  },
+  "actionCopyCurl": {
+    "message": "Copier cURL"
+  },
+  "actionCopyAria": {
+    "message": "Copier aria2c"
+  },
+  "cliCopied": {
+    "message": "Copié !"
+  },
+  "cliCaveat": {
+    "message": "Fonctionne mieux avec les liens publics ou directs — les liens authentifiés exigent des cookies que la ligne de commande n'a pas."
+  },
+  "optCapLabel": {
+    "message": "Plafond de taille de relance (Mo)"
+  },
+  "optCapHint": {
+    "message": "Les fichiers plus grands que ce plafond ne sont jamais relancés de zéro automatiquement — un bouton de relance manuelle s'affiche à la place. 0 désactive le plafond. Par défaut : 500."
+  },
+  "optTrickleLabel": {
+    "message": "Seuil de goutte-à-goutte (Ko/s)"
+  },
+  "optTrickleHint": {
+    "message": "Au-dessus de 0, un téléchargement plus lent que ce seuil pendant une minute entière compte comme bloqué et reçoit l'échelle de relance (fichiers de moins de 5 Mo exclus). 0 garde « bloqué » = aucun progrès. Par défaut : 0."
   }
 }

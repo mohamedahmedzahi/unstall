@@ -24,6 +24,10 @@ the same byte offset — you will see the percentage continue, not restart.
 | Dead server | Stops sending after 2 MB and never resumes | Kick repeatedly with backoff; after the attempt budget is exhausted, **give up**; after 5 give-ups on `127.0.0.1` the **domain circuit opens** and further auto-retries stop |
 | No resume support | Ignores `Range` — every kick restarts from byte 0 | Same ladder; you will see the browser restart the file from zero each kick |
 | The overnight monster | 2 GB, stalls 60 s every 100 MB | The real use case — leave it running |
+| Zombie trickle (v0.7.0) | 200 MB at a steady 5 KB/s — never stalls, barely moves | With the **trickle floor** set (settings → Advanced), it counts as stalled and gets the ladder; at 0 (the default) it is left alone |
+| Rate-limited (v0.7.0) | Answers `429` + `Retry-After: 2` | No bytes arrive — the download interrupts with a server error and the ladder's budget rules apply |
+| Cookie-gated (v0.7.0) | First request serves, then hangs; a *second* request to the same URL gets `403` | A restart heir (no page cookies) is refused — the F8 canary cancels it and tries the alternate URL once |
+| Connection reset (v0.7.0) | Resets the socket after 1 MB of a 20 MB body | The browser reports `NETWORK_FAILED`, not a stall — the interrupt fast path (D49) owns it |
 
 ## Compress the timers (see a full give-up in minutes)
 
@@ -83,6 +87,9 @@ Restore the defaults afterwards:
   original bytes always agree — no corruption false positives.
 - `stallFor=0` means "hang forever": the socket stays open, no bytes, and the
   only escape is a cancel — which is exactly what the restart rung does.
+- The v0.7.0 chaos parameters (`ratelimit`, `noranges`, `heir403`, `killAt`,
+  plus the `rate` knob for trickles) are documented in the server's header
+  comment; `scripts/rig-smoke.mjs` asserts every mode's wire behavior.
 - The experimental restart rung (cancel + re-download) is **off** by default.
   To try it with the "dead server" preset, set
   `experimentalRestart: true` in the same settings object as above; from the

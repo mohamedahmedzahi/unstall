@@ -3,6 +3,34 @@
 Notable, user-relevant changes per version. Decision history lives in
 WORKLOG.md; the cause-to-fix audit lives in docs/failure-cause-audit.md.
 
+## 0.7.0 — 2026-12-21 — power-user escape hatches (CLI copy, size cap, trickle floor, chaos rig)
+
+The four v0.7.0 items from the improvements engagement. No new
+permissions; the privacy model is unchanged (the CLI copy sends the URL
+to the clipboard only, on your click — never to storage).
+
+- **Copy cURL / Copy aria2c** on stalled, given-up and needs-user
+  downloads: a resumable command line built from the download's URL
+  (`curl -L -C -`, `aria2c -c -x4`), with the honest caveat that public
+  or direct links work best — authenticated ones need cookies the command
+  line does not have.
+- **Auto-restart size cap** (default 500 MB, 0 disables): a download the
+  browser cannot resume and that is over the cap is never restarted
+  from zero automatically — it surfaces with a manual *Restart from 0%*
+  button instead (which runs through the exact ladder rails). On a
+  metered connection, the expensive decision is yours.
+- **Trickle floor** (opt-in, default off): a download moving slower than
+  the floor for a full minute counts as stalled and gets the ladder
+  (files under 5 MB are exempt; the attempt budget converges — the crawl
+  itself never resets it).
+- **Five chaos modes for the test rig**: a 5 KB/s zombie-trickle preset,
+  429 + `Retry-After`, `Accept-Ranges: none`, a cookie-gated 403 on the
+  second request (what restart heirs hit — the F8 canary scenario), and
+  a mid-body connection reset. `rig-smoke` asserts every mode's wire
+  behavior; this also flushed out and fixed a latent rig bug where any
+  omitted query parameter silently became 0 instead of its default.
+- Tests: 238 (was 218); tsc clean; Chromium + Firefox builds green.
+
 ## 0.6.0 — 2026-12-21 — diagnostics & trust (plain language, timelines, exports)
 
 The four v0.6.0 items from the improvements engagement — no new

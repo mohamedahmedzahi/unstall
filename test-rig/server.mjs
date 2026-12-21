@@ -17,6 +17,14 @@
  *   stallFor   seconds to hold the stall      (default 45; 0 = hang forever)
  *   reset      1 = ignore Range requests      (kick restarts from zero)
  *   name       download filename
+ *   ratelimit  1 = answer 429 + Retry-After immediately (I-5b, v0.7.0)
+ *   retryAfter seconds in that Retry-After header (default 2)
+ *   noranges   1 = send 'Accept-Ranges: none' and ignore Range — the
+ *              HONEST no-resume server (reset silently ignores it)
+ *   heir403    1 = first request serves normally; every later request to
+ *              the same URL gets 403 — a cookie/session-gated link, what
+ *              an extension-context restart heir hits (the F8 canary)
+ *   killAt     bytes before the connection is hard-reset (default 0)
  */
 
 import http from 'node:http';
@@ -29,6 +37,10 @@ const MIME = 'application/octet-stream';
 /** Active streams, keyed by id — served as JSON on /status. */
 const streams = new Map();
 let seq = 0;
+
+/** I-5b (v0.7.0): request counts for heir403 mode, keyed by the full
+ *  query string — "the same URL asked again" is the restart heir. */
+const heir403Counts = new Map();
 
 /**
  * Deterministic, random-access payload: byte i = f(i).
@@ -43,8 +55,14 @@ function fillChunk(buf, from) {
 
 function parseParams(url) {
   const q = url.searchParams;
+  // I-5b (v0.7.0): a MISSING param must mean "use the default", not 0 —
+  // Number(null) === 0, so the old form silently turned every omitted
+  // stallAfter/stallFor into "hang forever at byte 0" (caught by the
+  // rig-smoke noranges check, which omits stallAfter on purpose).
   const num = (key, fallback) => {
-    const v = Number(q.get(key));
+    const raw = q.get(key);
+    if (raw === null || raw === '') return fallback;
+    const v = Number(raw);
     return Number.isFinite(v) && v >= 0 ? v : fallback;
   };
   return {
@@ -55,16 +73,43 @@ function parseParams(url) {
     stallEvery: num('stallEvery', 0),
     stallFor: num('stallFor', 45) * 1000,
     reset: q.get('reset') === '1',
+    ratelimit: q.get('ratelimit') === '1',
+    retryAfter: num('retryAfter', 2),
+    noranges: q.get('noranges') === '1',
+    heir403: q.get('heir403') === '1',
+    killAt: num('killAt', 0),
   };
 }
 
 function serveFile(req, res, url) {
   const p = parseParams(url);
 
+  // I-5b (v0.7.0): rate-limit mode — 429 + Retry-After, no body. The
+  // polite-but-hostile failure mode; the ladder's budget rules apply.
+  if (p.ratelimit) {
+    res.writeHead(429, { 'Content-Type': 'text/plain', 'Retry-After': String(p.retryAfter) });
+    res.end('too many requests — try again after the Retry-After');
+    return;
+  }
+
+  // I-5b (v0.7.0): the cookie/session-gated link. The FIRST request (from
+  // the page, carrying its cookies) serves normally; any later request to
+  // the same URL — an extension-context restart heir, no page cookies — is
+  // refused with 403. That is the F8 canary scenario, end to end.
+  if (p.heir403) {
+    const n = (heir403Counts.get(url.search) ?? 0) + 1;
+    heir403Counts.set(url.search, n);
+    if (n > 1) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('403 — this link needs the session the page had');
+      return;
+    }
+  }
+
   let start = 0;
   let partial = false;
   const range = req.headers.range;
-  if (range && !p.reset) {
+  if (range && !p.reset && !p.noranges) {
     const m = /^bytes=(\d+)-/.exec(String(range));
     if (m) {
       start = Number(m[1]);
@@ -74,7 +119,7 @@ function serveFile(req, res, url) {
 
   const headers = {
     'Content-Type': MIME,
-    'Accept-Ranges': 'bytes',
+    'Accept-Ranges': p.noranges ? 'none' : 'bytes',
     'Content-Disposition': `attachment; filename="${p.name}"`,
     'Content-Length': String(p.size - start),
   };
@@ -89,6 +134,8 @@ function serveFile(req, res, url) {
     reset: p.reset,
     stallFor: p.stallFor,
     stallEvery: p.stallEvery,
+    killAt: p.killAt,
+    killed: false,
     sent: start,
     nextStallAt: p.stallAfter,
     stalling: false,
@@ -141,6 +188,18 @@ function pump(res, st) {
     return;
   }
   st.sent += n;
+  // I-5b (v0.7.0): kill-at-N — hard-reset the socket. Content-Length
+  // already promised the full size, so every client sees the truncation as
+  // a network failure (the browser reports NETWORK_FAILED, not a stall).
+  if (st.killAt > 0 && st.sent >= st.killAt) {
+    st.killed = true;
+    try {
+      res.socket?.destroy();
+    } catch {
+      /* already gone */
+    }
+    return;
+  }
   setTimeout(() => pump(res, st), Math.max((n / st.rate) * 1000, 1));
 }
 
@@ -153,6 +212,7 @@ function serveStatus(res) {
     percent: s.size ? Math.round((s.sent / s.size) * 100) : 0,
     stalled: s.stalling && !s.done,
     hanging: s.hanging,
+    killed: s.killed,
     reset: s.reset,
     seconds: Math.round((Date.now() - s.opened) / 1000),
   }));
@@ -196,6 +256,26 @@ function serveIndex(res) {
         `size=${2 * 1024 * MB}&rate=512&stallAfter=${100 * MB}&stallEvery=${100 * MB}&stallFor=60&name=rig-2gb.bin`,
       ),
       'The scenario Unstall exists for. Leave it running.',
+    ],
+    [
+      'Zombie trickle — 200 MB @ 5 KB/s, never stalls (I-10)',
+      file(`size=${200 * MB}&rate=5&stallAfter=99999999&name=rig-trickle.bin`),
+      'Bytes move — but at 5 KB/s it needs 11 h. Set the trickle floor (settings → Advanced) and Unstall treats it as stalled.',
+    ],
+    [
+      'Rate-limited — 429 + Retry-After (I-5b)',
+      file(`ratelimit=1&retryAfter=2&name=rig-429.bin`),
+      'The polite-but-hostile failure mode: no bytes, a status, and a hint.',
+    ],
+    [
+      'Cookie-gated — 403 on the second request (I-5b)',
+      file(`size=${20 * MB}&rate=128&stallAfter=${2 * MB}&stallFor=0&heir403=1&name=rig-heir403.bin`),
+      'First request serves then hangs; a restart heir (no page cookies) gets 403 — the F8 canary scenario.',
+    ],
+    [
+      'Connection reset — killed at 1 MB (I-5b)',
+      file(`size=${20 * MB}&rate=512&killAt=${MB}&name=rig-kill.bin`),
+      'The socket is reset mid-body: the browser reports NETWORK_FAILED, not a stall.',
     ],
   ];
   const rows = presets

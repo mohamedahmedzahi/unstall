@@ -73,7 +73,8 @@ describe('decide', () => {
       domains: {},
       now: NOW,
     });
-    expect(verdict).toEqual({ kind: 'progress', bytes: 1500 });
+    // I-10 (v0.7.0): the first progress also initializes the rate anchor.
+    expect(verdict).toEqual({ kind: 'progress', bytes: 1500, rollRateWindow: true });
   });
 
   it('waits while the stall window is still maturing', () => {
@@ -610,7 +611,7 @@ describe('F13 (v0.3.6) — heir grace', () => {
       domains: {},
       now: NOW,
     });
-    expect(verdict).toEqual({ kind: 'progress', bytes: 2000 });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 2000, rollRateWindow: true });
   });
 });
 
@@ -663,5 +664,235 @@ describe('I-17 (v0.5.0) — Firefox 0-byte kick guard (apollo-download-manager #
       isFirefox: true,
     });
     expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+});
+
+describe('I-10 (v0.7.0) — the zombie-trickle floor (opt-in)', () => {
+  const MB = 1024 * 1024;
+  const trickle = (over: Partial<Settings> = {}) => settings({ trickleFloorKbps: 10, ...over });
+  const crawl = (over: Partial<TrackedDownload> = {}) =>
+    tracked({ rateWindowAt: NOW - 61_000, rateWindowBytes: 1000, ...over });
+
+  it('is off by default: slow progress is still progress', () => {
+    const verdict = decide({
+      tracked: crawl(),
+      item: item({ bytesReceived: 2000, totalBytes: 50 * MB }),
+      settings: settings(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 2000, rollRateWindow: true });
+  });
+
+  it('with no anchor yet, the first progress initializes one', () => {
+    const verdict = decide({
+      tracked: tracked(),
+      item: item({ bytesReceived: 1500, totalBytes: 50 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 1500, rollRateWindow: true });
+  });
+
+  it('an immature window is not judged — a full 60 s of slowness first', () => {
+    const verdict = decide({
+      tracked: tracked({ rateWindowAt: NOW - 30_000, rateWindowBytes: 1000 }),
+      item: item({ bytesReceived: 2000, totalBytes: 50 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 2000, rollRateWindow: false });
+  });
+
+  it('sustained sub-floor progress on a big file is a stall verdict', () => {
+    // 1000 B in 61 s ≈ 16 B/s — deep under the 10 KB/s floor.
+    const verdict = decide({
+      tracked: crawl(),
+      item: item({ bytesReceived: 2000, totalBytes: 50 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+  });
+
+  it('files under 5 MB are exempt — the classic stall path owns them', () => {
+    const verdict = decide({
+      tracked: crawl(),
+      item: item({ bytesReceived: 2000, totalBytes: 4 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 2000, rollRateWindow: true });
+  });
+
+  it('a healthy rate rolls the window forward instead of acting', () => {
+    // 999,000 B in 61 s ≈ 16 KB/s — above the 10 KB/s floor.
+    const verdict = decide({
+      tracked: crawl(),
+      item: item({ bytesReceived: 1_000_000, totalBytes: 50 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 1_000_000, rollRateWindow: true });
+  });
+
+  it('a byte regression invalidates the window (stale anchor), never acts', () => {
+    // Progress relative to lastBytes (100 → 500), but BELOW the anchor
+    // (1000) — a browser-level retry reset the counter after the anchor
+    // was taken. The window is stale, not a trickle.
+    const verdict = decide({
+      tracked: crawl({ lastBytes: 100 }),
+      item: item({ bytesReceived: 500, totalBytes: 50 * MB }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    expect(verdict).toEqual({ kind: 'progress', bytes: 500, rollRateWindow: true });
+  });
+
+  it('converges: the frozen anchor means backoff and budget, not kick loops', () => {
+    // After the first trickle act (attempts=1 + backoff), the anchor stays
+    // frozen — the next trickle verdict waits out the backoff, and the
+    // budget eventually exhausts. Slow progress never resets attempts here
+    // precisely because the verdict is not 'progress'.
+    expect(
+      decide({
+        tracked: crawl({ attempts: 1, nextAttemptAt: NOW + 30_000 }),
+        item: item({ bytesReceived: 2000, totalBytes: 50 * MB }),
+        settings: trickle(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'waiting-backoff', msLeft: 30_000 });
+    expect(
+      decide({
+        tracked: crawl({ attempts: 8 }),
+        item: item({ bytesReceived: 2000, totalBytes: 50 * MB }),
+        settings: trickle(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'give-up' });
+  });
+
+  it('an unknown total falls back to the bytes already received', () => {
+    const verdict = decide({
+      tracked: tracked({ rateWindowAt: NOW - 61_000, rateWindowBytes: 50 * MB }),
+      item: item({ bytesReceived: 51 * MB, totalBytes: 0 }),
+      settings: trickle(),
+      domains: {},
+      now: NOW,
+    });
+    // 1 MB in 61 s ≈ 17 KB/s — ABOVE the floor: healthy, window rolls.
+    expect(verdict).toEqual({ kind: 'progress', bytes: 51 * MB, rollRateWindow: true });
+  });
+});
+
+describe('I-11 (v0.7.0) — the auto-restart size cap', () => {
+  const MB = 1024 * 1024;
+  const big = (over: Partial<DownloadItemView> = {}) =>
+    item({
+      state: 'interrupted',
+      reason: 'NETWORK_FAILED',
+      canResume: false,
+      totalBytes: 600 * MB,
+      ...over,
+    });
+
+  it('a non-resumable interrupt over the cap is handed to the user, not restarted', () => {
+    expect(
+      decide({ tracked: tracked(), item: big(), settings: settings(), domains: {}, now: NOW }),
+    ).toEqual({ kind: 'hands-off', reason: 'size' });
+  });
+
+  it('under the cap the restart rung stays automatic', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: big({ totalBytes: 400 * MB }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+  });
+
+  it('cap 0 disables the guardrail entirely', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: big(),
+        settings: settings({ restartCapMb: 0 }),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'restart', trigger: 'interrupted' });
+  });
+
+  it('unknown totals fall back to the bytes already received', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: big({ totalBytes: 0, bytesReceived: 600 * MB }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'hands-off', reason: 'size' });
+  });
+
+  it('the stalled-side restart rungs are capped too (escalate, 0-byte Firefox)', () => {
+    // escalate=true → actionFor picks restart on a stalled item
+    expect(
+      decide({
+        tracked: tracked({ escalate: true }),
+        item: item({ totalBytes: 600 * MB }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'hands-off', reason: 'size' });
+    // 0-byte Firefox + restarts on → the I-17 restart rung, capped too
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ bytesReceived: 0, totalBytes: 600 * MB }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+        isFirefox: true,
+      }),
+    ).toEqual({ kind: 'hands-off', reason: 'size' });
+  });
+
+  it('kicks and resumes are never capped — only from-zero restarts cost', () => {
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({ totalBytes: 600 * MB }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'kick', trigger: 'stalled' });
+    expect(
+      decide({
+        tracked: tracked(),
+        item: item({
+          state: 'interrupted',
+          reason: 'NETWORK_FAILED',
+          canResume: true,
+          totalBytes: 600 * MB,
+        }),
+        settings: settings(),
+        domains: {},
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'act', action: 'resume', trigger: 'interrupted' });
   });
 });

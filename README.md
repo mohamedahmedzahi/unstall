@@ -123,6 +123,19 @@ to the reason, and one canceled within a third of a second of starting
 is explained in the diagnostics — a save dialog losing focus, phrased as
 a hint, never an accusation.
 
+For the dead ends there are **power-user escape hatches**. A size-capped
+restart: over the cap (default 500 MB), a download the browser cannot
+resume is handed to you with a manual *Restart from 0%* button instead of
+an automatic from-zero restart — on a metered connection that decision
+is yours, not the watchdog's. A **Copy cURL / Copy aria2c** action on
+stalled, given-up and needs-user downloads builds a resumable command
+line from the download's URL (`curl -L -C -` / `aria2c -c -x4`), with
+the honest caveat that public or direct links work best — authenticated
+ones need cookies the command line does not have. And for the zombie
+trickle — bytes moving at a crawl for hours — an opt-in **trickle floor**
+(default off) counts sustained sub-floor progress over a full minute as
+a stall, so the ladder acts on it; files under 5 MB are exempt.
+
 ### Safety rails
 
 - **Never touches a download you paused yourself** — any pause we did not
@@ -150,6 +163,11 @@ a hint, never an accusation.
   download that has yet to receive its first byte is never paused
   (Firefox can kill such downloads outright — apollo-download-manager
   #408): it gets a clean restart instead.
+- **A huge file is never restarted from zero without asking**: over the
+  auto-restart size cap (default 500 MB, 0 disables), a download the
+  browser cannot resume is surfaced with a manual restart button instead
+  — the ladder's most expensive act stays your decision, especially on a
+  metered connection.
 - **Per-domain circuit breaker**: 5 exhausted downloads from one host stops
   auto-retrying that host for 24 h.
 - **Zero host permissions**: only `downloads`, `storage` and `alarms`. No
@@ -158,8 +176,8 @@ a hint, never an accusation.
 
 ## Settings
 
-The options page (toolbar icon → popup → *Settings*) exposes the five knobs
-with user meaning:
+The options page (toolbar icon → popup → *Settings*) exposes the seven
+knobs with user meaning:
 
 - **Watchdog enabled** — one switch for everything.
 - **Stall threshold** — how long a download may sit without progress
@@ -168,8 +186,13 @@ with user meaning:
 - **Restart downloads that can't resume** — automatic restart for
   network-failed downloads the browser cannot resume (on by default; like
   Chrome's *Retry* button).
+- **Auto-restart size cap** — files larger than this (default 500 MB) get
+  a manual *Restart from 0%* button instead of an automatic from-zero
+  restart; 0 disables the cap.
 - **Restart rung (experimental)** — extend restarts to merely-stalled
   downloads after gentler fixes fail.
+- **Trickle floor** — opt-in (default off): a download moving slower than
+  this for a full minute counts as stalled (files under 5 MB are exempt).
 
 ![Unstall settings](docs/screenshots/options-en.png)
 
@@ -200,7 +223,11 @@ freezes the ladder; Firefox's 0-byte pause hazard and Firefox's
 context-preserving restarts). v0.6.0 makes the diagnostics
 human-readable: plain-language failure reasons, per-download timelines,
 report file export, and recovery hints for the 403 and instant-cancel
-cases.
+cases. v0.7.0 adds the power-user escape hatches — the cURL/aria2c copy,
+the auto-restart size cap with a manual override button, the opt-in
+zombie-trickle floor — plus five chaos modes for the test rig (trickle,
+429 + Retry-After, `Accept-Ranges: none`, a cookie-gated 403 for restart
+heirs, and a mid-body connection reset).
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -241,7 +268,10 @@ and revive the download. Tip: with default settings a 45 s stall heals on
 its own under the 90 s threshold (by design — we don't touch downloads that
 recover); use the *flaky link* or *dead server* preset with the fast timers
 from [test-rig/README.md](test-rig/README.md) to watch kicks, give-ups and
-the circuit breaker in minutes.
+the circuit breaker in minutes. The v0.7.0 chaos presets cover the harder
+failure shapes — a zombie trickle, 429 + Retry-After, a cookie-gated 403
+that restart heirs hit, and a mid-body connection reset — and
+`node scripts/rig-smoke.mjs` asserts every mode's wire behavior.
 
 ## Develop
 

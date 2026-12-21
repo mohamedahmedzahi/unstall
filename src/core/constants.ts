@@ -156,6 +156,30 @@ export const INSTANT_CANCEL_MS = 300;
 export const DIAGNOSTICS_FILENAME_PREFIX = 'unstall-diagnostics-';
 
 /**
+ * I-10 (v0.7.0): the zombie-trickle window. A download whose bytes still
+ * move — but slower than the user's opt-in floor — only counts as
+ * stalled once a full window of sustained slowness has been observed.
+ * 60 s matches the plan's spec (conservative about throttled hosts).
+ */
+export const TRICKLE_WINDOW_MS = 60_000;
+
+/**
+ * I-10 (v0.7.0): files below this size are exempt from the trickle floor
+ * — small downloads finish (or die) fast enough that the classic stall
+ * detector already covers them, and 5 MB at 10 KB/s is still just ~8 min.
+ */
+export const TRICKLE_MIN_FILE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * I-11 (v0.7.0): the default auto-restart size cap. A file larger than
+ * this is never restarted from zero AUTOMATICALLY (partial bytes lost,
+ * metered connections burned) — the popup offers a manual restart button
+ * instead. 0 disables the cap. The default matches the plan's promoted
+ * spec (metered-connection protection).
+ */
+export const DEFAULT_RESTART_CAP_MB = 500;
+
+/**
  * F10 (v0.3.6): after the offline → online transition (or a wake from
  * sleep), the first ladder act waits this long. A freshly reconnected
  * network is not a working network: DHCP/DNS/route state still settles,

@@ -10,6 +10,12 @@ const STALL_MIN = 15;
 const STALL_MAX = 900;
 const ATTEMPTS_MIN = 1;
 const ATTEMPTS_MAX = 20;
+/** I-11 (v0.7.0): the restart size cap bounds (MB; 0 = disabled). */
+const CAP_MIN = 0;
+const CAP_MAX = 100_000;
+/** I-10 (v0.7.0): the trickle floor bounds (KB/s; 0 = off). */
+const TRICKLE_MIN = 0;
+const TRICKLE_MAX = 1024;
 
 let settings: Settings | null = null;
 let savedTimer: number | undefined;
@@ -43,6 +49,10 @@ function render(): void {
   if (restart) restart.checked = settings.experimentalRestart;
   const autoRestart = el<HTMLInputElement>('opt-autorestart');
   if (autoRestart) autoRestart.checked = settings.autoRestart;
+  const cap = el<HTMLInputElement>('opt-cap');
+  if (cap) cap.value = String(settings.restartCapMb ?? DEFAULT_SETTINGS.restartCapMb);
+  const trickle = el<HTMLInputElement>('opt-trickle');
+  if (trickle) trickle.value = String(settings.trickleFloorKbps ?? 0);
 }
 
 async function persist(patch: Partial<Settings>): Promise<void> {
@@ -91,6 +101,24 @@ function wire(): void {
           DEFAULT_SETTINGS.maxAttempts,
         ),
       });
+      render();
+    })();
+  });
+
+  const cap = el<HTMLInputElement>('opt-cap');
+  cap?.addEventListener('change', () => {
+    void (async () => {
+      await persist({
+        restartCapMb: clampInt(cap.value, CAP_MIN, CAP_MAX, DEFAULT_SETTINGS.restartCapMb as number),
+      });
+      render();
+    })();
+  });
+
+  const trickle = el<HTMLInputElement>('opt-trickle');
+  trickle?.addEventListener('change', () => {
+    void (async () => {
+      await persist({ trickleFloorKbps: clampInt(trickle.value, TRICKLE_MIN, TRICKLE_MAX, 0) });
       render();
     })();
   });

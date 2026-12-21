@@ -305,6 +305,43 @@ export default defineBackground(() => {
       })();
       return true;
     }
+    if (message?.type === 'unstall:force-restart') {
+      // I-11 (v0.7.0): the size-capped download's manual escape hatch.
+      // The user's explicit click overrides the cap ONCE — through the
+      // exact rails the tick uses (applyVerdict: budget, heir bookkeeping,
+      // stats, diag), so an override is indistinguishable from a ladder
+      // restart everywhere except the note.
+      void (async () => {
+        try {
+          const id = Number(message.id);
+          if (!Number.isInteger(id)) {
+            sendResponse({ ok: false, error: 'bad-id' });
+            return;
+          }
+          const [item] = await api.search({ id });
+          const state = await loadState();
+          const tracked = state.downloads[String(id)];
+          if (!item || !tracked) {
+            sendResponse({ ok: false, error: 'not-found' });
+            return;
+          }
+          tracked.handsOff = undefined;
+          tracked.givenUp = false;
+          const settings = await getSettings();
+          await applyVerdict(state, tracked, item, 'restart', 'interrupted', settings, Date.now());
+          await saveState(state);
+          diag('info', 'dl.force-restart', {
+            id,
+            host: tracked.host,
+            note: 'user-initiated (size-cap override)',
+          });
+          sendResponse({ ok: true, id });
+        } catch (err) {
+          sendResponse({ error: String(err) });
+        }
+      })();
+      return true;
+    }
     return undefined;
   });
 
@@ -667,6 +704,16 @@ export default defineBackground(() => {
             const acted = tracked.attempts > 0 || tracked.lastAction !== undefined;
             const action = tracked.lastAction;
             markProgress(tracked, verdict.bytes, now);
+            // I-10 (v0.7.0): maintain the trickle-rate anchor — decide()
+            // computed the verdict; the caller owns the mutation. A healthy
+            // (or first-ever, or post-regression) window rolls to (now,
+            // bytes); a trickle verdict leaves it frozen so the ladder's
+            // attempt budget converges instead of being reset by the very
+            // crawl it is judging.
+            if (verdict.rollRateWindow) {
+              tracked.rateWindowAt = now;
+              tracked.rateWindowBytes = verdict.bytes;
+            }
             if (acted) {
               state.stats.recovered += 1;
               registerRecovery(state.domains, tracked.host);
