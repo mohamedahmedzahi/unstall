@@ -612,5 +612,45 @@ cited bug trackers, then planned v0.5.0 around the verified gaps only.
       pin). tsc clean; rig smoke green; both zips build.
 - [x] CHANGELOG (0.5.0), README (restart context, suspect line, safety
       rails), package.json 0.5.0
-- [ ] Maintainer: review + merge, tag v0.5.0 on the squash commit
+- [x] Maintainer: merged as #11 (squash `3597a4b`) and tag `v0.5.0`
+      placed on the squash commit — the F-002 lesson held.
+
+## Session 17 — 2026-12-21 — v0.6.0: diagnostics & trust (improvements engagement, plan items I-1/I-2/I-3/I-7)
+
+Context: the improvements engagement's v0.6.0 milestone (evidence and
+plan: the engagement's LEDGER/WORKLOG in the workspace's
+download/improvements/). Four items, zero new permissions, zero new
+logging or storage:
+
+- [x] I-1 — plain-English InterruptReason: core/reasons.ts (reasonKey,
+      a closed map over Chrome's documented enum; Firefox uses the same
+      names in `error`) + 20 reason strings per locale + display in the
+      attention hint line and the diag lists. The copyable report and
+      the file exports keep raw codes — diffable by design.
+      reasons.test.ts pins the map to both locale files (the i18n
+      key-usage scan cannot see runtime-selected keys).
+- [x] I-2 — per-download timeline: ▸ toggle per attention item expands
+      that download's history from the existing diag ring (filter on
+      entry.data.id; the expansion state survives the 5 s re-render).
+- [x] I-3 — report export: "Save .json" / "Save .md" (blob →
+      downloads.download, redacted content unchanged); the watchdog
+      exempts its own file — isOwnDownload(): byExtensionId ===
+      runtime.id on Chrome (the M-3-correct initiator semantics) or the
+      reserved 'unstall-diagnostics-' filename prefix (Firefox never
+      reports byExtensionId). diagMarkdown() is pure + tested.
+- [x] I-7 — recovery hints: (a) SERVER_FORBIDDEN + known referrer → the
+      attention item carries the referrer (in-memory only, D16) and the
+      popup renders an "Open the page that started it" action
+      (tabs.create, no permission); (b) USER_CANCELED within
+      INSTANT_CANCEL_MS (300 ms) of the download's start, excluding our
+      own restarts (heir bookkeeping — cross-browser, unlike the
+      Chrome-only byExtensionId signal), logged as dl.instant-cancel
+      with a popup hint phrased as help, never an accusation.
+- [x] StalledItem gained interruptReason + referrer (in-memory only);
+      the sampler carries byExtensionId (Chrome initiator passthrough).
+- [x] Tests 218 (was 207): +3 reasons, +2 sampler, +4 status, +2
+      diaglog. tsc clean; rig smoke green; zips build at 0.6.0.
+- [x] CHANGELOG (0.6.0), README (diagnostics narrative + status
+      section), package.json 0.6.0.
+- [ ] Maintainer: review + merge, tag v0.6.0 on the squash commit
       (the F-002 lesson), AMO upload per docs/amo-submission.md.

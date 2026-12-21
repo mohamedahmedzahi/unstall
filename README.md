@@ -111,6 +111,18 @@ the ladder can and cannot do on your browser. And if the watchdog itself
 ever goes silent (no tick for five minutes), the popup says so instead of
 pretending to watch.
 
+Failure reasons are shown **in plain language** ("The disk is full", "The
+server refused the request (403)"… instead of raw codes like
+`FILE_NO_SPACE`), and every attention item has a ▸ toggle that expands
+that download's own event history. The report can also be **saved as a
+`.json` or `.md` file** for a bug report — same privacy rules as the
+clipboard copy (hosts only, never URLs or filenames), and the watchdog
+never watches its own saved report. A download that dies with a 403 and a
+known source page gets an **Open the page that started it** action next
+to the reason, and one canceled within a third of a second of starting
+is explained in the diagnostics — a save dialog losing focus, phrased as
+a hint, never an accusation.
+
 ### Safety rails
 
 - **Never touches a download you paused yourself** — any pause we did not
@@ -182,7 +194,13 @@ survive slow writes, the probe targets the newest dead download, and
 user-paused items carry a resume hint. v0.4.2 closes the one latent
 defect an independent deep verification of the repository found: the
 canary-restart replacement kept the cancelled download's fingerprint and
-lost its chain bookkeeping one tick later.
+lost its chain bookkeeping one tick later. v0.5.0 hardened the
+cross-browser reliability core (a lying connection signal no longer
+freezes the ladder; Firefox's 0-byte pause hazard and Firefox's
+context-preserving restarts). v0.6.0 makes the diagnostics
+human-readable: plain-language failure reasons, per-download timelines,
+report file export, and recovery hints for the 403 and instant-cancel
+cases.
 
 | Phase | Scope | Status |
 | --- | --- | --- |

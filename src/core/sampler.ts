@@ -56,6 +56,12 @@ export function toView(raw: any): DownloadItemView {
     // restarts. undefined = not reported. In-memory only (D16) — like
     // url, never persisted.
     referrer: typeof raw.referrer === 'string' ? raw.referrer : undefined,
+    // I-3 (v0.6.0): Chrome's initiator field — byExtensionId is the
+    // extension that STARTED this download (M-3: initiator, never the
+    // canceller), so `=== runtime.id` recognizes our own diagnostics
+    // export. Firefox never reports it — the reserved filename prefix is
+    // the fallback there. undefined = not reported. In-memory only.
+    byExtensionId: typeof raw.byExtensionId === 'string' ? raw.byExtensionId : undefined,
     startedAt: Number.isFinite(startedAt) ? startedAt : undefined,
     endedAt: Number.isFinite(endedAt) ? endedAt : undefined,
   };

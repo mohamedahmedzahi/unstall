@@ -82,6 +82,15 @@ export interface DownloadItemView {
    * written to storage (docs/design.md §5).
    */
   referrer?: string;
+  /**
+   * Chrome: the extension that INITIATED this download (M-3: initiator,
+   * never the canceller — the field does not mark who canceled it). I-3
+   * (v0.6.0): `=== runtime.id` recognizes our own diagnostics export so
+   * the watchdog never watches itself. Firefox always reports the field
+   * as undefined — the reserved filename prefix is the fallback there.
+   * In-memory only, like `url`.
+   */
+  byExtensionId?: string;
 }
 
 /** User-visible settings. Defaults in config.ts; options page in src/entrypoints/options. */
@@ -280,6 +289,20 @@ export interface StalledItem {
   reason?: 'danger' | 'scheme' | 'policy';
   /** true when the download lives in a private/incognito window (F18). */
   incognito?: boolean;
+  /**
+   * The raw interrupt reason, set while the item is interrupted (I-1,
+   * v0.6.0). The popup translates it through reasonKey(); codes outside
+   * the map display as-is. The copyable report keeps the raw code.
+   */
+  interruptReason?: string;
+  /**
+   * The download's referrer, set only when the server refused the
+   * request (SERVER_FORBIDDEN) and the page that started it is known
+   * (I-7, v0.6.0) — the popup offers to open that page (tabs.create,
+   * no permission). In-memory only, like `url` on the view: sent to the
+   * popup, never persisted (D16).
+   */
+  referrer?: string;
 }
 
 /** Payload the background answers the popup with. */

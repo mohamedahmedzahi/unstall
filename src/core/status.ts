@@ -40,6 +40,15 @@ export function collectStalled(
       continue;
     }
     if (item.state === 'interrupted') {
+      // I-1/I-7 (v0.6.0): the raw reason for the popup's plain-English
+      // line — and, for a 403 whose source page is known, the "open the
+      // page that started it" out.
+      const interrupt = {
+        ...(item.reason ? { interruptReason: item.reason } : {}),
+        ...(item.reason === 'SERVER_FORBIDDEN' && item.referrer
+          ? { referrer: item.referrer }
+          : {}),
+      };
       // F9/F12 (v0.3.6): hands-off classifications surface with their
       // reason — these are not budget failures, they are "Unstall cannot
       // fix this, here is why".
@@ -51,6 +60,7 @@ export function collectStalled(
           status: 'needs-user',
           reason: tracked.handsOff,
           ...incognito,
+          ...interrupt,
         });
         continue;
       }
@@ -66,6 +76,7 @@ export function collectStalled(
         host: tracked.host,
         status,
         ...incognito,
+        ...interrupt,
       });
       continue;
     }

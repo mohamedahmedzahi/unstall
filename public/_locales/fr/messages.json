@@ -194,5 +194,86 @@
   },
   "diagProbeNoTarget": {
     "message": "Aucun téléchargement interrompu à tester."
+  },
+  "diagSaveJson": {
+    "message": "Enregistrer .json"
+  },
+  "diagSaveMd": {
+    "message": "Enregistrer .md"
+  },
+  "diagSaved": {
+    "message": "Enregistré !"
+  },
+  "actionOpenSource": {
+    "message": "Ouvrir la page d'origine"
+  },
+  "timelineToggle": {
+    "message": "Afficher l'historique"
+  },
+  "timelineEmpty": {
+    "message": "Aucun événement enregistré pour ce téléchargement."
+  },
+  "hintInstantCancel": {
+    "message": "Annulé presque immédiatement — si une boîte d'enregistrement s'était ouverte, le navigateur l'annule parfois quand elle perd le focus. Relancer le téléchargement et confirmer rapidement le dossier fonctionne généralement."
+  },
+  "reasonNetworkFailed": {
+    "message": "La connexion s'est rompue en cours de transfert."
+  },
+  "reasonNetworkTimeout": {
+    "message": "Le serveur a mis trop de temps à répondre."
+  },
+  "reasonNetworkDisconnected": {
+    "message": "L'appareil a perdu la connexion en cours de transfert."
+  },
+  "reasonNetworkServerDown": {
+    "message": "Le serveur a interrompu la connexion."
+  },
+  "reasonNetworkInvalidState": {
+    "message": "L'état du téléchargement est devenu invalide."
+  },
+  "reasonServerFailed": {
+    "message": "Le serveur a eu une erreur interne."
+  },
+  "reasonServerForbidden": {
+    "message": "Le serveur a refusé la requête (403) — le lien peut nécessiter la page qui l'a lancé."
+  },
+  "reasonServerBadContent": {
+    "message": "Le serveur ne peut pas fournir ce fichier (type de contenu incorrect)."
+  },
+  "reasonServerUnauthorized": {
+    "message": "Le lien exige une connexion (401)."
+  },
+  "reasonServerCertProblem": {
+    "message": "Le certificat du serveur n'a pas pu être vérifié."
+  },
+  "reasonFileFailed": {
+    "message": "Une erreur du système de fichiers a arrêté le téléchargement."
+  },
+  "reasonFileAccessDenied": {
+    "message": "Le dossier de destination n'est pas accessible en écriture."
+  },
+  "reasonFileNoSpace": {
+    "message": "Le disque est plein."
+  },
+  "reasonFileNameTooLong": {
+    "message": "Le nom du fichier est trop long pour la destination."
+  },
+  "reasonFileVirusInfected": {
+    "message": "Le navigateur a signalé le fichier comme dangereux."
+  },
+  "reasonFileBlocked": {
+    "message": "Le fichier a été bloqué (politique ou navigation sécurisée)."
+  },
+  "reasonFileSecurityCheckFailed": {
+    "message": "Une analyse de sécurité a échoué sur ce fichier."
+  },
+  "reasonUserCanceled": {
+    "message": "Le téléchargement a été annulé."
+  },
+  "reasonUserShutdown": {
+    "message": "Le navigateur s'est fermé pendant le téléchargement."
+  },
+  "reasonCrash": {
+    "message": "Le navigateur a planté pendant le téléchargement."
   }
 }

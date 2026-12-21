@@ -194,5 +194,86 @@
   },
   "diagProbeNoTarget": {
     "message": "No interrupted download to probe."
+  },
+  "diagSaveJson": {
+    "message": "Save .json"
+  },
+  "diagSaveMd": {
+    "message": "Save .md"
+  },
+  "diagSaved": {
+    "message": "Saved!"
+  },
+  "actionOpenSource": {
+    "message": "Open the page that started it"
+  },
+  "timelineToggle": {
+    "message": "Show event history"
+  },
+  "timelineEmpty": {
+    "message": "No recorded events for this download yet."
+  },
+  "hintInstantCancel": {
+    "message": "Canceled almost immediately — if a save dialog had opened, the browser sometimes cancels it when the dialog loses focus. Starting the download again and confirming the folder quickly usually works."
+  },
+  "reasonNetworkFailed": {
+    "message": "The connection broke mid-transfer."
+  },
+  "reasonNetworkTimeout": {
+    "message": "The server took too long to answer."
+  },
+  "reasonNetworkDisconnected": {
+    "message": "The device lost its connection mid-transfer."
+  },
+  "reasonNetworkServerDown": {
+    "message": "The server dropped the connection."
+  },
+  "reasonNetworkInvalidState": {
+    "message": "The browser's download state became invalid."
+  },
+  "reasonServerFailed": {
+    "message": "The server had an internal error."
+  },
+  "reasonServerForbidden": {
+    "message": "The server refused the request (403) — the link may need the page that started it."
+  },
+  "reasonServerBadContent": {
+    "message": "The server cannot serve this file (bad content type)."
+  },
+  "reasonServerUnauthorized": {
+    "message": "The link needs sign-in (401)."
+  },
+  "reasonServerCertProblem": {
+    "message": "The server's certificate could not be verified."
+  },
+  "reasonFileFailed": {
+    "message": "A file-system error stopped the download."
+  },
+  "reasonFileAccessDenied": {
+    "message": "The destination folder is not writable."
+  },
+  "reasonFileNoSpace": {
+    "message": "The disk is full."
+  },
+  "reasonFileNameTooLong": {
+    "message": "The filename is too long for the destination."
+  },
+  "reasonFileVirusInfected": {
+    "message": "The browser flagged the file as dangerous."
+  },
+  "reasonFileBlocked": {
+    "message": "The file was blocked (policy or Safe Browsing)."
+  },
+  "reasonFileSecurityCheckFailed": {
+    "message": "A security scan failed on this file."
+  },
+  "reasonUserCanceled": {
+    "message": "The download was canceled."
+  },
+  "reasonUserShutdown": {
+    "message": "The browser quit mid-download."
+  },
+  "reasonCrash": {
+    "message": "The browser crashed mid-download."
   }
 }
