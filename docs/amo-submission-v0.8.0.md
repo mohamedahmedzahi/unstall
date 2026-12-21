@@ -55,8 +55,8 @@ manifest's `data_collection_permissions: required: ["none"]`).
 >   **Toujours relancer** — un domaine épinglé ignore le coupe-circuit
 >   automatique (le budget de tentatives par téléchargement s'applique
 >   toujours : « toujours relancer » ne peut jamais devenir « relancer
->   indéfiniment »). Chaque élément de la fenêtre propose aussi une action
->   **Jamais sur ce domaine** en un clic.
+>   indéfiniment »). Chaque élément nécessitant votre attention dans la
+>   fenêtre propose aussi une action **Jamais sur ce domaine** en un clic.
 > - **Raccourcis clavier** — modifiables dans les paramètres des raccourcis
 >   d'extensions du navigateur : **Ctrl+Shift+U** ouvre la fenêtre,
 >   **Alt+Shift+U** suspend ou reprend la surveillance (avec retour visible
