@@ -106,24 +106,58 @@ new network behaviour, and no data-flow changes versus 0.7.0; the data
 collection declaration stays "none".
 ```
 
-## Screenshots — the v2 set (replaces the v0.3.2-era three)
+## Screenshots — the v2 set (one media set for ALL locales)
 
 Six new 1280×800 PNGs (AMO's recommended size; also the CWS-preferred
 size), rendered from the real v0.8.0 popup/options CSS and the real
-locale strings, with benefit-led captions. Upload in this order — the
-first two carry the listing's conversion:
+locale strings, with benefit-led captions.
+
+**The AMO locale model (verified 2026-12-23):** AMO serves **one
+screenshot set to every visitor, in every locale** — Extension Workshop
+("Create an appealing listing"): "you can only load one set of
+screenshots, although you can localize their descriptions." Captions are
+the only localizable part, so a French-UI screenshot in the shared set
+is seen by English visitors too.
+
+**Upload 01–04 (EN-UI) to AMO, in this order — the first two carry the
+listing's conversion:**
 
 1. `01-hero-en.png` — value proposition + the live popup (toolbar badge strip)
 2. `02-attention-en.png` — plain-language reasons, timeline, one-click outs
 3. `03-options-en.png` — host rules, quiet badge, shortcuts
 4. `04-privacy-en.png` — the zero-telemetry story
-5. `05-hero-fr.png` — French hero (signals the FR localization)
 
-`06-attention-fr.png` is a spare FR detail shot; `00-contact-sheet.png`
-(when present) is a review aid only — do not upload. For the Chrome Web
-Store (max 5, locale-specific sets allowed): EN = 01–04, FR = 05 + 06;
-the brand tiles `cws-promo-small-440x280.png` and
+Then localize the captions (the only translatable part of screenshots):
+
+| Image | English caption | Légende française |
+| --- | --- | --- |
+| `01-hero-en.png` | The popup: live status, attention list and lifetime stats — stalls are detected and fixed automatically. | La fenêtre : état en direct, liste d'attention et statistiques — les blocages sont détectés et corrigés automatiquement. |
+| `02-attention-en.png` | Every failed download is explained in plain language, with its own timeline and one-click recovery hints. | Chaque échec s'explique en langage clair, avec son historique et des indices de récupération en un clic. |
+| `03-options-en.png` | Settings: per-host rules, quiet badge, shortcuts, size cap — nothing that spends your bytes is on by default. | Paramètres : règles par domaine, badge silencieux, raccourcis, plafond de taille — rien de coûteux n'est activé par défaut. |
+| `04-privacy-en.png` | Three permissions (downloads, storage, alarms), no network requests of its own, and full URLs never stored. | Trois permissions (downloads, storage, alarms), aucune requête réseau propre, jamais d'URL complète stockée. |
+
+Paste the English captions in the listing editor's default state; switch
+the editor's language to **Français** and paste the French captions for
+the same images. The French name/summary/description for the same
+language view are in [`amo-listing.md`](amo-listing.md) — French visitors
+then get a fully French listing; only the images are shared (the store
+norm).
+
+`05-hero-fr.png` / `06-attention-fr.png` (the FR-UI shots) are **not**
+for the AMO set — they are exactly what the Chrome Web Store's
+per-locale sets want (max 5 per locale): EN = 01–04, FR = 05 + 06. The
+brand tiles `cws-promo-small-440x280.png` and
 `cws-promo-marquee-1400x560.png` slot into the CWS promo image fields.
+Optional AMO variant, if you want the shared carousel to advertise the
+localization: keep `05-hero-fr.png` as the **last** image with the
+caption EN "Also available in French — the interface follows your
+browser's language." / FR "Aussi en français — l'interface suit la langue
+de votre navigateur." — a deliberate signal, visible to every locale.
+
+`00-contact-sheet.png` (when present) is a review aid only — do not
+upload it. Screenshot and caption changes are **listing edits** — they
+upload no new version and do not restart the review queue (only a new
+package upload does).
 
 The binaries are generated alongside this doc and belong under
 `docs/screenshots-v2/` (add them with a normal `git add` when committing —

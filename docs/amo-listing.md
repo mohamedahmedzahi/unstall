@@ -65,8 +65,10 @@ via a local bank account, so no PayPal/international card is required.
 
 **Screenshots**
 
-`docs/screenshots/popup-en.png`, `docs/screenshots/options-en.png` —
-Firefox-window-context shots, 1280×800 (AMO's recommended size).
+`docs/screenshots-v2/01-hero-en.png` … `04-privacy-en.png` — the v2 set,
+1280×800. AMO serves one screenshot set to every locale; captions are the
+only translatable part — paste the EN + FR captions from
+[`amo-submission-v0.8.0.md`](amo-submission-v0.8.0.md).
 
 ---
 
@@ -114,8 +116,8 @@ utilisateurs finit désinstallé :
   URL complètes ne sont jamais stockées.
 
 Le badge de la barre d'outils compte les téléchargements nécessitant votre
-attention (rouge dès qu'un abandon a eu lieu), la fenêtre affiche l'état
-en direct et les statistiques, et la page des paramètres ajuste le seuil de
+attention (rouge dès qu'un abandon a eu lieu), la fenêtre affiche l'état en
+direct et les statistiques, et la page des paramètres ajuste le seuil de
 blocage et le budget de tentatives.
 
 Unstall fonctionne en anglais et en français. Code source ouvert (MIT) — le
@@ -127,4 +129,9 @@ téléchargements, reprise, relance, bloqué, vie privée
 
 **Captures d'écran**
 
-`docs/screenshots/popup-fr.png`
+Sur AMO : les mêmes images que la version anglaise
+(`docs/screenshots-v2/01…04`), avec les légendes françaises de
+[`amo-submission-v0.8.0.md`](amo-submission-v0.8.0.md). Les captures
+d'interface française (`docs/screenshots-v2/05-hero-fr.png`,
+`06-attention-fr.png`) servent au Chrome Web Store, où les jeux
+d'images sont bien par langue.
